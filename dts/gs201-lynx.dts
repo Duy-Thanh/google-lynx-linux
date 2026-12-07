@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Google Pixel 7a (lynx) - minimal bring-up skeleton
+ *
+ * Phase 1 draft. Console: earlycon on UART (0x10a00000) + simple-framebuffer
+ * left running by the bootloader.
+ */
+
+/dts-v1/;
+
+#include "gs201.dtsi"
+
+/ {
+	model = "Google Pixel 7a";
+	compatible = "google,gs201-lynx", "google,gs201";
+
+	chosen {
+		/* Bootloader expects bootargs specified otherwise it crashes (gs101) */
+		bootargs = "";
+
+		/*
+		 * Display framebuffer as set up by the bootloader (ABL log:
+		 * S6E3FC5, 1080x2400, command mode).
+		 * ASSUMPTION: same splash address as gs101 Pixel 6 (0xfac00000).
+		 * Verify on device before relying on it.
+		 */
+		framebuffer0: framebuffer-0 {
+			compatible = "simple-framebuffer";
+			memory-region = <&cont_splash_mem>;
+			width = <1080>;
+			height = <2400>;
+			stride = <(1080 * 4)>;
+			format = "a8r8g8b8";
+		};
+	};
+};
+
+&reserved_memory {
+	cont_splash_mem: splash@fac00000 {
+		reg = <0x0 0xfac00000 (1080 * 2400 * 4)>;
+		no-map;
+	};
+};
+
+&ext_26m {
+	clock-frequency = <26000000>;
+};

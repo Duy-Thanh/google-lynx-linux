@@ -5,6 +5,8 @@
 - **Reuse gs101 (Pixel 6)**: clock, pinctrl, UFS, USB, ACPM already upstream; gs201 is mostly new compatibles + data.
 - **Exit criteria per phase**: don't start the next phase until the current one is met.
 - **Dedicated dev device**: don't develop on the daily-driver phone.
+- **Downstream is reference only**: `private/google-modules` and downstream DT are read for
+  register/data facts; we do not build or ship Android kernels.
 
 ## Current upstream state (Dec 2026)
 - gs101 + Pixel 6 DT in mainline since Linux 6.8.

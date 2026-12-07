@@ -63,11 +63,6 @@ rate set with `oem uart config` and record what works in the log below.
 
 For networking prefer CDC-NCM over RNDIS (RNDIS is being phased out).
 
-### ramoops readback test (2026-12-07, ROM stock CP4A.261205.008.B2)
-`adb bugreport` -> "LAST KMSG (/sys/fs/pstore/console-ramoops-0)" is readable without root.
-After a clean `adb reboot` it contained only "No kernel logs" + the ABL log: ABL rewrites the
-region. Whether the previous kernel log survives a panic/watchdog reset is still to be tested.
-
 ### ramoops readback test (2026-12-07, Stock ROM CP4A.261205.008.B2)
 `adb bugreport` -> "LAST KMSG (/sys/fs/pstore/console-ramoops-0)" is readable without root.
 After a clean `adb reboot` it held only "No kernel logs" + the ABL log, and ABL reported
@@ -89,6 +84,7 @@ panic. If confirmed, add a dev-only panic hook writing 0xBABA to the DSS header
 | after simplefb, before USB | fbcon on panel |
 | after USB is up | `ttyGS0` / SSH over NCM |
 | anywhere (needs hardware) | UART over SBU |
+| after pstore init (~1 s), kernel reboots | ramoops -> boot Android -> `adb bugreport`, LAST KMSG (unverified, see DSS note) |
 
 ## Log
 | Date | ABL version | Result |
