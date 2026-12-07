@@ -47,6 +47,27 @@ booted kernel: ABL may append or override arguments.
 Linux kernel log, but after a failed boot it shows how the previous run
 ended (watchdog, panic, user reboot). Run it after every failed test boot.
 
+## USB gadget console (normal USB-C cable)
+Only available once the kernel's USB stack is up (downstream kernel: now;
+mainline: from Phase 2). No earlycon. When `ttyGS0` registers, the kernel
+replays the log buffer, so early messages are still visible if the kernel
+survives until USB init.
+
+    CONFIG_USB_G_SERIAL=y
+    CONFIG_U_SERIAL_CONSOLE=y
+    cmdline: console=ttyGS0,115200 console=tty0
+    host:    picocom /dev/ttyACM0
+
+For networking prefer CDC-NCM over RNDIS (RNDIS is being phased out).
+
+## Debug strategy by failure point
+| Kernel dies | Tool |
+|-------------|------|
+| before framebuffer | `fastboot oem dmesg` (reset reason) + ramoops |
+| after simplefb, before USB | fbcon on panel |
+| after USB is up | `ttyGS0` / SSH over NCM |
+| anywhere (needs hardware) | UART over SBU |
+
 ## Log
 | Date | ABL version | Result |
 |------|-------------|--------|
