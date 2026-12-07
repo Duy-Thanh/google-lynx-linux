@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Build an arm64 kernel and pack a boot image for Pixel 7a (lynx).
+# Usage:
+#   KSRC=~/src/linux DTB=path/to/gs201-lynx.dtb scripts/build-kernel.sh
+# Env:
+#   KSRC       kernel source tree (required)
+#   DTB        dtb to pack (required unless SKIP_BOOTIMG=1)
+#   OUT        build dir (default: $KSRC/../out-lynx)
+#   CROSS      cross prefix (default: aarch64-unknown-linux-gnu-, Gentoo crossdev)
+#   DEFCONFIG  default: defconfig
+#   HDR        boot image header version (default: 2, verify on device)
+#   INITRD     optional initramfs (cpio.gz)
+#   SKIP_BOOTIMG=1  only build kernel
+set -euo pipefail
+
+: "${KSRC:?set KSRC to kernel source}"
+OUT="${OUT:-$KSRC/../out-lynx}"
+CROSS="${CROSS:-aarch64-unknown-linux-gnu-}"
+DEFCONFIG="${DEFCONFIG:-defconfig}"
+HDR="${HDR:-2}"
+JOBS="${JOBS:-$(nproc)}"
+
+CMDLINE="earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,115200n8 clk_ignore_unused"
+CMDLINE="${CMDLINE} ${EXTRA_CMDLINE:-}"
+
+kmake() {
+	make -C "$KSRC" O="$OUT" ARCH=arm64 CROSS_COMPILE="$CROSS" -j"$JOBS" "$@"
+}
+
+mkdir -p "$OUT"
+[ -f "$OUT/.config" ] || kmake "$DEFCONFIG"
+kmake Image.gz dtbs
+
+echo "kernel: $OUT/arch/arm64/boot/Image.gz"
+[ "${SKIP_BOOTIMG:-0}" = 1 ] && exit 0
+
+: "${DTB:?set DTB to the dtb to pack}"
+command -v mkbootimg >/dev/null || {
+	echo "mkbootimg not found (AOSP system/tools/mkbootimg)" >&2
+	exit 1
+}
+
+args=(
+	--header_version "$HDR"
+	--kernel "$OUT/arch/arm64/boot/Image.gz"
+	--cmdline "$CMDLINE"
+	--output "$OUT/boot-lynx.img"
+)
+[ -n "${INITRD:-}" ] && args+=(--ramdisk "$INITRD")
+[ "$HDR" = 2 ] && args+=(--dtb "$DTB")
+
+mkbootimg "${args[@]}"
+echo "boot image: $OUT/boot-lynx.img"
+echo "test (no flash):  fastboot boot $OUT/boot-lynx.img"

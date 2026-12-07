@@ -32,11 +32,11 @@ Production board: `gs201-lynx-mp1_0.dts` (proto/evt/dvt/pvt are pre-production).
 | Touch | Goodix `goodix,nottingham` on SPI `spi_0`, IRQ TS_INT_L = GPA7[0] (dev1_0 boards: Focaltech `focaltech,ts`) | `gs201-lynx-touch.dtsi`, `gs201-common-touch.dtsi` |
 | Wi-Fi / BT | Qualcomm QCA6490 (`qcom,cnss-qca6490`) on `pcie_1`; upstream candidate: ath11k (verify) | `gs201-lynx-wlan.dtsi`, `gs201-lynx-bluetooth.dtsi` |
 | Modem | Exynos S5300 | `gs201-cp-s5300-sit.dtsi` |
-| Panel | TODO | `gs201-lynx-display.dtsi` |
-| Wired charging | `google,charger`; charger/TCPC IC TODO | `gs201-lynx-charging.dtsi`, `gs201-lynx-usb.dtsi` |
+| Panel | Samsung AMOLED, runtime-selected by bootloader: `samsung,s6e3fc3-l10`, `samsung,s6e3fc3-p10`, `samsung,s6e3fc5`. Check own unit via `/proc/cmdline` | `gs201-lynx-display.dtsi` |
+| Wired charging / TCPC | `google,charger`; IC nodes not in lynx DT, defined in SoC-common files (Phase 3) | `gs201-common-typec.dtsi`, `gs201-pantah-charging.dtsi` |
 | Wireless charging | IDT P9222 | `gs201-lynx-wcharger.dtsi` |
-| Fuel gauge | TODO | `gs201-lynx-battery.dtsi` |
-| PMIC | TODO | `gs201-lynx-pmic.dtsi` |
+| Fuel gauge | TODO (Phase 3) | `gs201-lynx-battery.dtsi`, SoC-common files |
+| PMIC | TODO (Phase 2): ACPM MFD buses i2c20/i2c21 | `gs201-pmic.dtsi`, `gs201-pantah-pmic.dtsi` |
 
 ## Upstream porting notes
 - Clocks are the largest Phase 1 item: upstream `clk-gs101.c` style needs per-CMU tables that downstream keeps in CAL-IF code, not DT.
