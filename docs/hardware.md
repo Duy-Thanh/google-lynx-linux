@@ -15,7 +15,7 @@ Every row marked TODO must be filled from downstream sources, never from memory.
 | Debug UART | `0x10A00000` (same as gs101), `earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,115200n8` | `gs201.dtsi` chosen/bootargs |
 | Other UARTs | `serial_1..5` @ `0x10900000` + n*`0x10000`, `samsung,exynos-uart`, separate uart clk, USI/PERIC0 | `gs201-usi.dtsi` |
 | Pinctrl banks | `pinctrl_0` 180D0000, `_1` 180E0000, `_2` 17A80000, `_3` 17940000, `_4` 10840000, `_5` 10C40000, `_6` 11840000, `_7` 14440000, `_8` 14460000 | `gs201.dtsi`, `gs201-pinctrl.dtsi` |
-| CMUs | Not in DT: downstream uses CAL-IF with a single `clock-controller@1e080000`. Per-CMU addresses/registers must come from downstream `cal-if/gs201` driver source | `gs201.dtsi` |
+| CMUs | 38 blocks, not in DT (CAL-IF). Base addresses from `cal-if/gs201/cmucal-sfr.c`; see "Clock controllers" below | `cmucal-sfr.c` |
 | UFS | `ufs@14700000`, `samsung,exynos-ufs`; device SK hynix HN8T05DEHKX073, UFS 3.1, 128 GB, HS gear 4 | `gs201-ufs.dtsi`, ABL log |
 | PCIe | `pcie_0@11920000` (modem, by elimination - verify), `pcie_1@14520000` (Wi-Fi, Gen2, MSI); both 2 lanes, `samsung,exynos-pcie-rc` + sysmmu | `gs201-pcie.dtsi`, `gs201-lynx-wlan.dtsi` |
 | GPU | `mali@28000000`, downstream `arm,malit6xx` (kbase); upstream target Panthor `arm,mali-valhall-csf` | `gs201-gpu.dtsi` |
@@ -54,3 +54,34 @@ soc, spi, spmi, thermal, tty, ufs, usb, video, watchdog.
 
 Clocks (Phase 1): CMU data is in `soc/gs/drivers/soc/google/cal-if/gs201/` (CAL-IF), not in DT.
 Code is reference only: upstream drivers are written fresh in mainline style.
+
+## Clock controllers (CMU)
+Source: `private/google-modules/soc/gs/drivers/soc/google/cal-if/gs201/`
+(`cmucal-sfr.c` 17434 lines: registers; `cmucal-node.c` 3594: PLL/mux/div/gate;
+`cmucal-vclk.c` 6320: virtual clocks; `cmucal-qch.c` 1301: Q-channels). Each block is 0x8000.
+
+| CMU | Base | Phase | | CMU | Base | Phase |
+|-----|------|-------|-|-----|------|-------|
+| TOP | 0x1e080000 | 1 | | AUR | 0x25a00000 | - |
+| MISC | 0x10010000 | 1 | | CPUCL0 | 0x20c00000 | 3 |
+| PERIC0 | 0x10800000 | 1 | | CPUCL1 | 0x20c10000 | 3 |
+| APM | 0x18000000 | 1 | | CPUCL2 | 0x20c20000 | 3 |
+| HSI0 | 0x11000000 | 2 | | G3D | 0x27f00000 | 5 |
+| HSI2 | 0x14400000 | 2 | | MIF | 0x20800000 | 3 |
+| PERIC1 | 0x10c00000 | 2 | | DPU | 0x1c000000 | 4 |
+| HSI1 | 0x11800000 | 6 | | DISP | 0x1c200000 | 4 |
+| AOC | 0x1a000000 | 7 | | NOCL0 | 0x1e000000 | - |
+| NOCL1A | 0x20000000 | - | | NOCL1B | 0x1e800000 | - |
+| NOCL2A | 0x1f000000 | - | | S2D | 0x18830000 | - |
+| TPU | 0x1cc00000 | - | | EH | 0x17000000 | - |
+| GSACORE | 0x17a00000 | - | | GSACTRL | 0x17900000 | - |
+| BO | 0x1ca00000 | - | | CSIS | 0x1a400000 | 9 |
+| DNS | 0x1b000000 | 9 | | G2D | 0x1c600000 | - |
+| G3AA | 0x1a800000 | 9 | | GDC | 0x1d000000 | 9 |
+| IPP | 0x1ac00000 | 9 | | ITP | 0x1b400000 | 9 |
+| MCSC | 0x1b700000 | 9 | | MFC | 0x1c800000 | - |
+| PDP | 0x1aa00000 | 9 | | TNR | 0x1bc00000 | 9 |
+
+Many bases appear to match gs101 (TOP, MISC, PERIC0/1, HSI0, HSI2); APM differs.
+Verify against mainline `gs101.dtsi` before reusing anything.
+Plan: generate upstream-style clock tables from CAL-IF with a script rather than by hand.
