@@ -66,8 +66,31 @@ section "pcie endpoints"
 grep -n -E 'pcie@|ep-device-type|wlan|cp|modem|num-lanes' "$D"/gs201-pcie.dtsi | head -n 30 || true
 
 section "candidate board DT repos"
-for r in lynx pantah gs201-lynx; do
-	printf '%s: ' "$r"
-	git ls-remote --heads "https://android.googlesource.com/kernel/devices/google/$r" 2>/dev/null \
-		| grep -c lynx || echo 0
+section "candidate board DT repos"
+for r in lynx pantah; do
+	n=$(git ls-remote --heads "https://android.googlesource.com/kernel/devices/google/$r" 2>/dev/null | grep -c lynx || true)
+	printf '%s: %s\n' "$r" "${n:-0}"
 done
+
+LYNX_BRANCH="${LYNX_BRANCH:-$BRANCH}"
+if [ ! -d lynx ]; then
+	git clone --depth 1 -b "$LYNX_BRANCH" \
+		"https://android.googlesource.com/kernel/devices/google/lynx" lynx
+fi
+L=lynx
+
+section "lynx tree"
+git -C "$L" log -1 --format='%H %cd %s'
+find "$L" -name '*.dts*' | sort
+
+section "debug console: serial_0 / stdout-path / bootargs"
+grep -rn -B1 -A12 -E 'serial_0: serial@' "$D" "$L" | head -n 40 || true
+grep -rn -E 'stdout-path|bootargs|earlycon|console=' "$D" "$L" | head -n 20 || true
+
+section "lynx: touch / wlan / panel / charger / tcpc / gauge"
+grep -rn -E 'compatible = ' "$L" --include='*.dts*' \
+	| grep -i -E 'touch|goodix|synaptics|fts|sec_ts|wlan|bcm|brcm|panel|max77|chg|charger|tcpc|gauge|fg' \
+	| sort -u | head -n 80 || true
+
+section "lynx: pcie users"
+grep -rn -B2 -A4 -E '&pcie_[01]' "$L" | grep -E 'pcie_|status|ep-device|wlan|cp' | head -n 30 || true
