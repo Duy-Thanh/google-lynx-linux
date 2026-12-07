@@ -66,7 +66,6 @@ section "pcie endpoints"
 grep -n -E 'pcie@|ep-device-type|wlan|cp|modem|num-lanes' "$D"/gs201-pcie.dtsi | head -n 30 || true
 
 section "candidate board DT repos"
-section "candidate board DT repos"
 for r in lynx pantah; do
 	n=$(git ls-remote --heads "https://android.googlesource.com/kernel/devices/google/$r" 2>/dev/null | grep -c lynx || true)
 	printf '%s: %s\n' "$r" "${n:-0}"
@@ -94,3 +93,9 @@ grep -rn -E 'compatible = ' "$L" --include='*.dts*' \
 
 section "lynx: pcie users"
 grep -rn -B2 -A4 -E '&pcie_[01]' "$L" | grep -E 'pcie_|status|ep-device|wlan|cp' | head -n 30 || true
+
+section "lynx: panel / usb-tcpc / gauge / pmic"
+grep -rn -E 'compatible = |panel|i2c@|reg = ' \
+	"$L"/dts/gs201-lynx-display.dtsi "$L"/dts/gs201-lynx-usb.dtsi \
+	"$L"/dts/gs201-lynx-battery.dtsi "$L"/dts/gs201-lynx-pmic.dtsi \
+	| grep -v -E 'regulator-fixed|thermal' | head -n 60 || true

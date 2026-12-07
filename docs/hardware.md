@@ -12,26 +12,31 @@ Every row marked TODO must be filled from downstream sources, never from memory.
 | CPUs | 8 cores, `cpu@0`..`cpu@700` (one Aff1 per core). Downstream compatible is generic `arm,armv8`; by capacity-dmips-mhz: cpu0-3 = 250 (A55), cpu4-5 = 927 (A78), cpu6-7 = 1024 (X1). PSCI 1.0 | `gs201-cpu.dtsi` |
 | GIC | `arm,gic-v3`, GICD @ `0x10400000` (0x10000), GICR @ `0x10440000` (0x100000, 8 CPUs), maintenance PPI 9 | `gs201.dtsi` |
 | Timer | `arm,armv8-timer`, PPI 13/14/11/(10, verify) | `gs201.dtsi` |
-| Debug UART | TODO: `serial_0` (gs101 console: `0x10A00000`) | `gs201-usi.dtsi` |
+| Debug UART | `0x10A00000` (same as gs101), `earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,115200n8` | `gs201.dtsi` chosen/bootargs |
 | Other UARTs | `serial_1..5` @ `0x10900000` + n*`0x10000`, `samsung,exynos-uart`, separate uart clk, USI/PERIC0 | `gs201-usi.dtsi` |
 | Pinctrl banks | `pinctrl_0` 180D0000, `_1` 180E0000, `_2` 17A80000, `_3` 17940000, `_4` 10840000, `_5` 10C40000, `_6` 11840000, `_7` 14440000, `_8` 14460000 | `gs201.dtsi`, `gs201-pinctrl.dtsi` |
 | CMUs | Not in DT: downstream uses CAL-IF with a single `clock-controller@1e080000`. Per-CMU addresses/registers must come from downstream `cal-if/gs201` driver source | `gs201.dtsi` |
 | UFS | `ufs@14700000`, `samsung,exynos-ufs`; sysreg `google,gs201-sysreg-hsi2` | `gs201-ufs.dtsi` |
-| PCIe | `pcie_0@11920000`, `pcie_1@14520000`, both 2 lanes, `samsung,exynos-pcie-rc` + sysmmu; which carries Wi-Fi vs modem TODO | `gs201-pcie.dtsi` |
+| PCIe | `pcie_0@11920000` (modem, by elimination - verify), `pcie_1@14520000` (Wi-Fi, Gen2, MSI); both 2 lanes, `samsung,exynos-pcie-rc` + sysmmu | `gs201-pcie.dtsi`, `gs201-lynx-wlan.dtsi` |
 | GPU | `mali@28000000`, downstream `arm,malit6xx` (kbase); upstream target Panthor `arm,mali-valhall-csf` | `gs201-gpu.dtsi` |
 | Display | Exynos DPU/DECON | `gs201-drm-dpu.dtsi` |
 | PMIC | TODO (gs101: S2MPG10/11 via ACPM); ACPM MFD buses aliased i2c20/i2c21 | `gs201-pmic.dtsi`, `gs201.dtsi` aliases |
 | AoC | present | `gs201-aoc.dtsi` |
 
 ## Board (lynx)
+Board DT: `kernel/devices/google/lynx`, branch `android-gs-lynx-6.1-android16` (commit 2347bbf27aba), `dts/`.
+Production board: `gs201-lynx-mp1_0.dts` (proto/evt/dvt/pvt are pre-production).
+
 | Item | Value | Source / status |
 |------|-------|-----------------|
-| Touch | SPI on `spi_0`, `touchscreen@0`, IRQ TS_INT_L = GPA7[0]; controller compatible in board DT (TODO) | `gs201-common-touch.dtsi` |
+| Touch | Goodix `goodix,nottingham` on SPI `spi_0`, IRQ TS_INT_L = GPA7[0] (dev1_0 boards: Focaltech `focaltech,ts`) | `gs201-lynx-touch.dtsi`, `gs201-common-touch.dtsi` |
+| Wi-Fi / BT | Qualcomm QCA6490 (`qcom,cnss-qca6490`) on `pcie_1`; upstream candidate: ath11k (verify) | `gs201-lynx-wlan.dtsi`, `gs201-lynx-bluetooth.dtsi` |
 | Modem | Exynos S5300 | `gs201-cp-s5300-sit.dtsi` |
-| Wi-Fi / BT | TODO chip (Broadcom, verify) | board DT |
-| Panel | TODO | board DT |
-| Charger / TCPC | TODO (gs101: MAX77759) | `gs201-common-typec.dtsi`, board DT |
-| Fuel gauge | TODO | board DT |
+| Panel | TODO | `gs201-lynx-display.dtsi` |
+| Wired charging | `google,charger`; charger/TCPC IC TODO | `gs201-lynx-charging.dtsi`, `gs201-lynx-usb.dtsi` |
+| Wireless charging | IDT P9222 | `gs201-lynx-wcharger.dtsi` |
+| Fuel gauge | TODO | `gs201-lynx-battery.dtsi` |
+| PMIC | TODO | `gs201-lynx-pmic.dtsi` |
 
 ## Upstream porting notes
 - Clocks are the largest Phase 1 item: upstream `clk-gs101.c` style needs per-CMU tables that downstream keeps in CAL-IF code, not DT.
