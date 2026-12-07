@@ -36,6 +36,10 @@ Use the GKI design instead:
   (`vendor_kernel_boot.img`, `vendor_dlkm`).
 - Test with `fastboot boot` only.
 
+## Vanilla GKI (Phase 0)
+Device kernel (CalyxOS): `6.1.172-android14-11` = `android14-6.1-2026-06_r21`, KMI generation 11.
+Build with `scripts/build-gki.sh` (branch `common-android14-6.1-2026-06`), no KernelSU/SUSFS.
+
 ## Results
 | Date | Flags | Time | Disk used (out + bazel cache) | Result |
 |------|-------|------|-------------------------------|--------|
