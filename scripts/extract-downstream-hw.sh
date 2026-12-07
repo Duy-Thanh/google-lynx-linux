@@ -51,3 +51,23 @@ section "lynx board: touch / wlan / panel / charger / gauge"
 grep -rn -E 'compatible = ' "$D" --include='*lynx*' \
 	| grep -i -E 'touch|goodix|synaptics|fts|sec_ts|wlan|bcm|brcm|panel|max77|chg|gauge|fg' \
 	| head -n 60 || true
+
+section "debug console (serial_0) / chosen"
+grep -n -B2 -A16 -E 'serial_0: serial@' "$D"/gs201-usi.dtsi || echo "serial_0 not in gs201-usi.dtsi"
+grep -rn -A6 -E '^\s*chosen\s*\{' "$D" || true
+
+section "gic full reg"
+grep -n -A6 -E 'gic: interrupt-controller@' "$D"/gs201.dtsi || true
+
+section "cpu core types"
+grep -n -E 'compatible|capacity-dmips-mhz' "$D"/gs201-cpu.dtsi | head -n 30 || true
+
+section "pcie endpoints"
+grep -n -E 'pcie@|ep-device-type|wlan|cp|modem|num-lanes' "$D"/gs201-pcie.dtsi | head -n 30 || true
+
+section "candidate board DT repos"
+for r in lynx pantah gs201-lynx; do
+	printf '%s: ' "$r"
+	git ls-remote --heads "https://android.googlesource.com/kernel/devices/google/$r" 2>/dev/null \
+		| grep -c lynx || echo 0
+done
