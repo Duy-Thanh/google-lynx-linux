@@ -1,0 +1,190 @@
+[   0.000000] [I] [GS] secure payload loading took 0ms
+[   0.000000] [I] [GS] platform info binded: true
+[   0.000000] [I] [GS] platform info: 030506010000
+[   0.619386] [I] [MAIN] 
+welcome to lk/MP
+
+[   0.619476] [I] [MAIN] boot args 0x1 0x0 0x0 0x0
+trusty_dev_common.c: INFO selected trusty api version: 3 (requested 3)
+[   0.620260] [I] [GS] acpm locks regulators
+[   0.620363] [I] [GS] Soc Product ID: 0x09855
+[   0.620444] [I] [GS] Soc rev: B0
+[   0.620514] [I] [GS] Soc ID: 0x0af72f2c3288
+[   0.620591] [I] [GS] DVFS version: 4
+[   0.620668] [E] [LNXDBG] magic_number must be 0xcceeddff but 0xcceeddbf
+[   0.620800] [E] [LNXDBG] vendor combined_checksum must be 0x656d8873 but 0x554df67d
+[   0.620984] [I] [PMIC] S2MPG12 CHIPID: 0x5
+[   0.621100] [I] [PMIC] S2MPG13 CHIPID: 0x5
+[   0.621209] [I] [PMIC] S2MPG12 PWRONSRC: 0x20
+[   0.621327] [I] [PMIC] S2MPG12 OFFSRC1: 0x10
+[   0.621444] [I] [PMIC] S2MPG12 OFFSRC2: 0x0
+[   0.621555] [I] [PMIC] S2MPG12 RTC_WTSR: 0x7e
+[   0.621644] [I] [PMIC] S2MPG12 INT1: 0x30
+[   0.621767] [I] [PMIC] S2MPG12 INT2: 0x18
+[   0.621916] [I] [PMIC] S2MPG12 INT3: 0x0
+[   0.622063] [I] [PMIC] S2MPG12 INT4: 0x0
+[   0.622209] [I] [PMIC] S2MPG12 INT5: 0x0
+[   0.622385] [I] [PMIC] S2MPG13 OFFSRC1: 0x11
+[   0.622519] [I] [PMIC] S2MPG13 INT1: 0x3
+[   0.622661] [I] [PMIC] S2MPG13 INT2: 0x0
+[   0.622808] [I] [PMIC] S2MPG13 INT3: 0x0
+[   0.622954] [I] [PMIC] S2MPG13 INT4: 0x0
+[   0.623101] [I] [PMIC] S2MPG13 INT5: 0x0
+APC Bootmetrics:
+  BL1: MT:1 / DT:ENTRY / 45224 us
+  BL1: MT:2 / DT:LOAD  / 3176 us
+  BL1: MT:F / DT:EXIT  / 51624 us
+  PBL: MT:1 / DT:ENTRY / 51688 us
+  PBL: MT:2 / DT:LOAD  / 45664 us
+  PBL: MT:F / DT:EXIT  / 100520 us
+  BL2: MT:1 / DT:ENTRY / 101032 us
+  BL2: MT:2 / DT:LOAD  / 120 us
+  BL2: MT:3 / DT:LOAD  / 104 us
+  BL2: MT:4 / DT:CHECK / 291152 us
+  BL2: MT:5 / DT:CHECK / 1712 us
+  BL2: MT:9 / DT:LOAD  / 12720 us
+  BL2: MT:6 / DT:LOAD  / 146168 us
+  BL2: MT:7 / DT:CHECK / 309904 us
+  BL2: MT:8 / DT:CHECK / 310080 us
+  BL2: MT:A / DT:LOAD  / 18440 us
+  BL2: MT:B / DT:LOAD  / 16 us
+  BL2: MT:F / DT:EXIT  / 367208 us
+  PBL: MT:3 / DT:LOAD  / 68344 us
+  PBL: MT:4 / DT:LOAD  / 25320 us
+  PBL: MT:5 / DT:LOAD  / 3496 us
+  PBL: MT:6 / DT:CHECK / 464576 us
+  PBL: MT:7 / DT:CHECK / 577192 us
+  EL3: MT:1 / DT:ENTRY / 579248 us
+  EL3: MT:D / DT:CHECK / 586488 us
+  EL3: MT:E / DT:CHECK / 617056 us
+  EL3: MT:F / DT:EXIT  / 617296 us
+APC Breadcrumbs(v2.1):
+ stages(S): 00000000 / 0000404F
+  flags(S): 00000000 / 000022C0
+stages(NS): 00000000 / 00005004
+ flags(NS): 00000000 / 00000000
+    status: 00000000 / 00000000
+    device: 00000000 / 00000001
+   tmutrip: 00000000 / 00000000
+     reset: 00000000 / 000C0000
+[   0.627457] [E] [DBGC] GSA Breadcrumb:
+00000000 0000000d 00000000 00000000  |................|
+00000000 00000000 00000001           |............    |
+[   0.627945] [I] [DPM] SBDP initialized: chipid allowed=0, dpm_state=0x0000
+[   0.628201] [E] [DPM] check header failed
+[   0.628503] [I] [dev] initializing device i2c:usi15
+[   0.628612] [I] [I2C] usi15: version 2.2
+[   0.628712] [I] [dev] initializing device i2c:usi13
+[   0.628865] [I] [I2C] usi13: version 2.2
+[   0.629021] [I] [dev] initializing device i2c:usi6
+[   0.629193] [I] [I2C] usi6: version 2.2
+[   0.629343] [I] [dev] initializing device i2c:usi8
+[   0.629513] [I] [I2C] usi8: version 2.2
+[   0.632457] [I] [UFS] UFS EVT version 1
+[   0.632556] [I] [UFS] controller version 3.0 found
+[   0.632654] [I] [UFS] capabilities 0x1303ff1f
+[   0.632911] [I] [UFS] UFS device found
+[   0.632986] [E] [UFS] ufshc_notify done
+[   0.633094] [I] [UFS] ufshc_power_mode_change HS gear 4
+[   0.643382] [I] [UFS] ufshc: bBootLunEn 0x1
+[   0.643554] [I] [UFS] UFS device SKhynix HN8T05DEHKX073 version 3.1
+[   0.643672] [I] [UFS] Enabled LUNs found 4
+[   0.643773] [I] [UFS] UFS device total size 127984992256
+[   0.644253] [I] [UFS] Write Booster: available buffer=0x4 lifetime=0x2 current buffer=0x1e00
+[   0.644440] [I] [CLOUDRIPPER] boot slot: a
+[   0.646087] [I] [A/B] slot data a: 0x00000e02
+[   0.646172] [I] [A/B] slot data b: 0x00000a03
+[   0.646745] [I] [CLOUDRIPPER] platform info: 030506010000
+[   0.647102] [I] [dev] initializing device cs40l2x:cs40l26
+[   0.652523] [I] [CS40L2x] CS40L26 found
+[   0.656099] [I] [MAX77759] tcpc vendor id 6a
+[   0.656191] [I] TCPM: C implementation is used
+[   0.658378] [I] [MG5] FG device name 0x6200
+[   0.658467] [I] [MG5] error reading fship ret:-27
+[   0.660989] [I] [BMS] [MG5] SOC(80), VCELL(4229), INOW(-8), IAVG(543)
+
+[   0.661360] [I] [BMS] fship 0x0
+[   0.661742] [I] [BMS] master disconnect reason 0x0
+trusty_dev_common.c: INFO selected trusty api version: 3 (requested 3)
+[   0.663789] [I] [FUSE] LCS state:PRODUCTION
+[   0.664017] [I] [FFU] no valid file
+[   0.668171] [I] [CLOUDRIPPER] [TMU:0] 41
+[   0.668250] [I] [CLOUDRIPPER] [TMU:1] 40
+[   0.672056] [I] [BOOTREASON_HIST] cur=0xcafe, prev=0x0000
+[   0.672173] [I] [dev] initializing device nfc:st21nfc
+[   0.675830] [I] [DSIM] dsim_probe dsim0+
+[   0.675910] [I] [DSIM] using data lane count(4)
+[   0.687154] [E] [DSIM] dsim0 wait phy pll stable
+[   0.694286] [I] [DPU] Succeeded to read panel product id : 0x0080804e
+[   0.694403] [E] [DPU] is_compatible is not defined!
+[   0.694493] [I] panel_rev: 0x800
+[   0.702647] [I] [DSIM] use panel samsung-s6e3fc5:sdc-s6e3fc5 for dsim0
+[   0.702766] [I] [DSIM] dsim_probe -: dsim0 driver(cmd mode) has been probed.
+[   0.702892] [I] [DSIM] dsim_probe dsim1+
+[   0.702969] [I] [DSIM] using data lane count(4)
+[   0.703079] [E] [DSIM] dsim1 wait phy pll stable
+[   0.752899] [E] [CLOUDRIPPER] 
+Reboot Info:
+  RST_STAT: 0xc0000 - PIN_RESET | PO_RESET
+  GSA_RESET_STATUS: 0x1 - GSA_PINRESET
+  Reboot reason: 0xcafe - User Reboot(S/W Reboot)
+  Reboot mode: 0x0 - Normal Boot
+[   0.753863] [E] [DSIM] timeout!! wait for DSIM interrupt (0x40000000)
+[   0.753988] [E] [DSIM] MIPI DSIM (id=6) read Timeout! 0x4
+[   0.754089] [E] [DSIM] dsim fail to get panel operation
+[   0.754217] [E] [DSIM] dsim has error.
+[   0.754294] [E] [DSIM] dsim_probe -: dsim1 probe failed.
+[   0.754395] [I] [DSIM] dsim1 probe was failed
+[   0.754478] [I] [DSIM] dsim_init -: set dsim0 driver as primary.
+[   0.764407] [I] LK build date: Sep 29 2026, time: 05:39:55
+[   0.764512] [I] BL version: lynx-17.0-16466937
+[   0.764592] [I] BL type: official build
+[   0.765696] [E] [DSIM] dsim0 wait phy pll stable
+[   0.771813] [I] [DPP] dpp_probe +
+[   0.771874] [I] [DPP] dpp-0's attr is (0x00050047)
+[   0.771961] [I] [DPP] dpp(0) init resources.
+[   0.772057] [I] [DPP] dpp_probe -: dpp0 is probed successfully
+[   0.772164] [I] [DECON] decon-int: max win6, command mode, hw trigger
+[   0.772280] [I] [DECON] single dsi mode
+[   0.772367] [I] [decon0] d_path(0xB1) DSCC DSC_ENC1 DSC_ENC0 OFIFO.0
+[   0.772523] [I] [decon0] sel(0x0) OFIFO.0 - dsim0 - samsung-s6e3fc5:sdc-s6e3fc5
+[   0.772655] [I] [DECON] Display 1st window(5) xres(1080) yres(2400) win_start_pos(0) win_end_pos(95f0437)
+starting app pixel_loader
+[   0.830872] [I] [PXL] sota: empty signature.
+[   0.830957] [I] [PXL] ABL start time (METRICS_BL3): 617ms
+[   0.831066] [I] [PXL] AB Decision: active slot boot ok
+[   0.831172] [I] [PXL] AB Decisions: 00000000
+[   0.831669] [I] [MAX77759] TCPC BC1.2, type: 1 val:1
+[   0.833678] [I] [PXL] boot voltage threshold=3400mV, battery voltage=4229mV(ret=0)
+[   0.833826] [I] [PXL] bootloader message:
+[   0.836134] [I] [PXL] fastboot enter reason: vol down pressed
+[   0.836252] [W] [PWR] power on source: 20
+starting app pixel_charger
+[   0.837957] [I] [CHG] Registering charger_tcpc_cb: 0xffff0000f88136e0
+[   0.857813] [I] TCPM: port connected
+[   0.887889] [I] [MAX77759] TCPC BC1.2, type: 1 val:1
+[   0.888503] [I] TCPM: current limit: 1500mA
+[   0.905055] [I] [DECON] decon0 registered successfully
+[   0.931908] [I] [MODEM] version: g5300q-260818-261007-B-16536936
+USB Pipe3 Initialization...
+[OC] adder e       = 82
+[OC] adder o       = 83
+[OC] dac_adder e/o = 00/00
+[OC] sa_edge e     = 7B
+[OC] sa_edge o     = 6A
+[OC] dac_edge o/e  = 00/00
+[OC] sa_err e      = 75
+[OC] sa_err o      = 70
+[OC] dac_err e/o   = 00/00
+[OC] ctle          = 8A
+[OC] oc_fail       = 00
+[OC] oc_vga        = 80
+[   1.000802] [I] [MAX77759] TCPC BC1.2, type: 1 val:1
+[   1.001607] [I] TCPM: current limit: 1500mA
+[   1.454090] [I] [MAX77759] TCPC BC1.2, type: 1 val:1
+[   1.454873] [I] TCPM: current limit: 1500mA
+[   1.470372] [I] [UDC] new high-speed device found
+[   1.470746] [I] [MAX77759] TCPC BC1.2, type: 1 val:1
+[   1.471536] [I] TCPM: current limit: 1500mA
+[  10.201387] [I] [FB] Accept cmd:oem dmesg
+[ 687.227509] [I] [FB] Accept cmd:oem dmesg
