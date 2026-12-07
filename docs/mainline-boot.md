@@ -4,7 +4,7 @@ Goal: boot mainline with `dts/gs201-lynx.dts`, no rootfs. Expected result: kerne
 ("Unable to mount root fs"), reboots after 5 s (`panic=5`).
 
 ## 1. Toolchain and source (Gentoo)
-    sudo crossdev -t aarch64-unknown-linux-gnu
+    sudo emerge --ask --oneshot llvm-core/lld   # clang cross-compiles natively (LLVM=1)
     git clone --depth=1 https://github.com/torvalds/linux ~/src/linux
     # mkbootimg: AOSP system/tools/mkbootimg (Python), put it in PATH
 
@@ -15,9 +15,10 @@ Goal: boot mainline with `dts/gs201-lynx.dts`, no rootfs. Expected result: kerne
 
 ## 3. Configure
     cd ~/src/linux
-    make O=../out-lynx ARCH=arm64 defconfig
-    ARCH=arm64 scripts/kconfig/merge_config.sh -O ../out-lynx ../out-lynx/.config \
+    make O=../out-lynx ARCH=arm64 LLVM=1 defconfig
+    ARCH=arm64 scripts/kconfig/merge_config.sh -m -O ../out-lynx ../out-lynx/.config \
         ~/google-lynx-linux/configs/lynx.config
+    make O=../out-lynx ARCH=arm64 LLVM=1 olddefconfig
 
 ## 4. Build and pack
     cd ~/google-lynx-linux

@@ -3,6 +3,7 @@
 # Usage:
 #   KSRC=~/src/linux DTB=path/to/gs201-lynx.dtb scripts/build-kernel.sh
 # Env:
+#   LLVM       1 (default): build with clang/lld; 0: use CROSS gcc
 #   BAUD       console baud (default: 3000000, as set by `fastboot oem uart config`)
 #   KSRC       kernel source tree (required)
 #   DTB        dtb to pack (required unless SKIP_BOOTIMG=1)
@@ -17,6 +18,7 @@ set -euo pipefail
 : "${KSRC:?set KSRC to kernel source}"
 OUT="${OUT:-$KSRC/../out-lynx}"
 CROSS="${CROSS:-aarch64-unknown-linux-gnu-}"
+LLVM="${LLVM:-1}"   # 1 = build with clang/lld (no cross gcc needed)
 DEFCONFIG="${DEFCONFIG:-defconfig}"
 HDR="${HDR:-2}"
 JOBS="${JOBS:-$(nproc)}"
@@ -26,7 +28,11 @@ CMDLINE="earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,${BAUD}n8 clk_ign
 CMDLINE="${CMDLINE} ${EXTRA_CMDLINE:-}"
 
 kmake() {
-	make -C "$KSRC" O="$OUT" ARCH=arm64 CROSS_COMPILE="$CROSS" -j"$JOBS" "$@"
+	if [ "$LLVM" = 1 ]; then
+		make -C "$KSRC" O="$OUT" ARCH=arm64 LLVM=1 -j"$JOBS" "$@"
+	else
+		make -C "$KSRC" O="$OUT" ARCH=arm64 CROSS_COMPILE="$CROSS" -j"$JOBS" "$@"
+	fi
 }
 
 mkdir -p "$OUT"
