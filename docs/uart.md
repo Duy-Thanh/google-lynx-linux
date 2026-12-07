@@ -41,6 +41,12 @@ booted kernel: ABL may append or override arguments.
 - pstore/ramoops: after a crash, reboot into a working kernel and read
   `/sys/fs/pstore/console-ramoops*`.
 
+## Bootloader log without UART
+`fastboot oem dmesg` prints the ABL/LK log (hardware probe, display init,
+**Reboot Info** with RST_STAT and reboot reason). It does not contain the
+Linux kernel log, but after a failed boot it shows how the previous run
+ended (watchdog, panic, user reboot). Run it after every failed test boot.
+
 ## Log
 | Date | ABL version | Result |
 |------|-------------|--------|

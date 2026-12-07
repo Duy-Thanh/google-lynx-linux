@@ -99,3 +99,7 @@ grep -rn -E 'compatible = |panel|i2c@|reg = ' \
 	"$L"/dts/gs201-lynx-display.dtsi "$L"/dts/gs201-lynx-usb.dtsi \
 	"$L"/dts/gs201-lynx-battery.dtsi "$L"/dts/gs201-lynx-pmic.dtsi \
 	| grep -v -E 'regulator-fixed|thermal' | head -n 60 || true
+
+section "framebuffer / ramoops / reserved-memory"
+grep -rn -B2 -A6 -E 'ramoops|framebuffer|fb_handover|splash|cont_splash|debug_kinfo' \
+	"$D"/gs201-rmem.dtsi "$D"/gs201.dtsi "$L"/dts/gs201-lynx-display.dtsi | head -n 80 || true
