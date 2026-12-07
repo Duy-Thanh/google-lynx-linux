@@ -63,6 +63,25 @@ rate set with `oem uart config` and record what works in the log below.
 
 For networking prefer CDC-NCM over RNDIS (RNDIS is being phased out).
 
+### ramoops readback test (2026-12-07, ROM stock CP4A.261205.008.B2)
+`adb bugreport` -> "LAST KMSG (/sys/fs/pstore/console-ramoops-0)" is readable without root.
+After a clean `adb reboot` it contained only "No kernel logs" + the ABL log: ABL rewrites the
+region. Whether the previous kernel log survives a panic/watchdog reset is still to be tested.
+
+### ramoops readback test (2026-12-07, Stock ROM CP4A.261205.008.B2)
+`adb bugreport` -> "LAST KMSG (/sys/fs/pstore/console-ramoops-0)" is readable without root.
+After a clean `adb reboot` it held only "No kernel logs" + the ABL log, and ABL reported
+`[PSTORE] unable to get a real pram. create a dummy pram buffer`: ABL manages the region
+and only keeps a previous kernel log if it finds a valid "pram". Conditions unknown;
+to be checked on the first mainline panic (panic=5) and in downstream sources.
+
+ABL decides using the downstream debug-snapshot (DSS) header: the kernel writes the reset
+reason there (0xCAFE normal reboot, 0xBABA panic, 0xCACB emergency). ABL printed
+"Reboot reason: 0xcafe", i.e. normal reboot -> previous kernel log dropped ("dummy pram").
+Mainline has no DSS driver, so the reason stays stale; ramoops may be wiped after a mainline
+panic. If confirmed, add a dev-only panic hook writing 0xBABA to the DSS header
+(not for upstream). Source: private/google-modules/soc/gs/drivers/soc/google/debug/.
+
 ## Debug strategy by failure point
 | Kernel dies | Tool |
 |-------------|------|
