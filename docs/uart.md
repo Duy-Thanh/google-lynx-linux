@@ -55,8 +55,11 @@ survives until USB init.
 
     CONFIG_USB_G_SERIAL=y
     CONFIG_U_SERIAL_CONSOLE=y
-    cmdline: console=ttyGS0,115200 console=tty0
+    cmdline: earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,3000000n8
     host:    picocom /dev/ttyACM0
+
+Downstream DT bootargs say 115200n8, but ABL configures 3 Mbaud; use the
+rate set with `oem uart config` and record what works in the log below.
 
 For networking prefer CDC-NCM over RNDIS (RNDIS is being phased out).
 
@@ -72,3 +75,4 @@ For networking prefer CDC-NCM over RNDIS (RNDIS is being phased out).
 | Date | ABL version | Result |
 |------|-------------|--------|
 | 2026-12-07 | lynx-17.0-16466937 | `oem help` invalid. `oem uart enable` / `oem uart config 3000000`: "oem command (uart) is not allowed when locked" -> command exists, requires unlocked bootloader |
+| 2026-12-07 | lynx-17.0-16466937 | After `fastboot flashing unlock`: `oem uart enable` OKAY, `oem uart config 3000000` OKAY |

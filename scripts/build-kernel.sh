@@ -3,6 +3,7 @@
 # Usage:
 #   KSRC=~/src/linux DTB=path/to/gs201-lynx.dtb scripts/build-kernel.sh
 # Env:
+#   BAUD       console baud (default: 3000000, as set by `fastboot oem uart config`)
 #   KSRC       kernel source tree (required)
 #   DTB        dtb to pack (required unless SKIP_BOOTIMG=1)
 #   OUT        build dir (default: $KSRC/../out-lynx)
@@ -20,7 +21,8 @@ DEFCONFIG="${DEFCONFIG:-defconfig}"
 HDR="${HDR:-2}"
 JOBS="${JOBS:-$(nproc)}"
 
-CMDLINE="earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,115200n8 clk_ignore_unused"
+BAUD="${BAUD:-3000000}"
+CMDLINE="earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,${BAUD}n8 clk_ignore_unused"
 CMDLINE="${CMDLINE} ${EXTRA_CMDLINE:-}"
 
 kmake() {
