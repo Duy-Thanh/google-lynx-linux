@@ -42,3 +42,15 @@ Production board: `gs201-lynx-mp1_0.dts` (proto/evt/dvt/pvt are pre-production).
 ## Upstream porting notes
 - Clocks are the largest Phase 1 item: upstream `clk-gs101.c` style needs per-CMU tables that downstream keeps in CAL-IF code, not DT.
 - GPU node must be rewritten for Panthor; kbase-only helper nodes (memory group manager, priority control, protected allocator) are dropped.
+
+## Downstream driver sources (reference for mainline porting)
+`repo sync` of `android-gs-lynx-6.1-android16` includes `private/google-modules/` (~303 MB, GPL):
+amplifiers, aoc, aoc_ipc, bluetooth, bms, display, edgetpu, fingerprint, gps, gpu, gxp, hdcp,
+lwis, misc, nfc, perf, power, radio, sensors, soc, touch, trusty, typec, uwb, video, wlan.
+
+`soc/gs/drivers/`: block, bts, char, clk, clocksource, cpufreq, devfreq, dma, dma-buf, gpu, i2c,
+iio, input, iommu, media, mfd, misc, pci, performance, phy, pinctrl, power, pwm, regulator, rtc,
+soc, spi, spmi, thermal, tty, ufs, usb, video, watchdog.
+
+Clocks (Phase 1): CMU data is in `soc/gs/drivers/soc/google/cal-if/gs201/` (CAL-IF), not in DT.
+Code is reference only: upstream drivers are written fresh in mainline style.
