@@ -40,3 +40,4 @@ Goal: boot mainline with `dts/gs201-lynx.dts`, no rootfs. Expected result: kerne
 ## Results
 | Date | Image | Screen | oem dmesg reset reason | LAST KMSG | Notes |
 |------|-------|--------|------------------------|-----------|-------|
+| 2026-12-07 | - | - | - | - | DT compiles cleanly (`make exynos/google/gs201-lynx.dtb`, LLVM=1, no warnings) |
