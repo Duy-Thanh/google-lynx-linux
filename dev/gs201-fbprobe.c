@@ -57,6 +57,20 @@ static void gs201_fb_paint(u32 *fb, u32 stride_px, u32 y0, u32 y1, u32 argb)
 
 static int __init gs201_fbprobe_early(char *arg)
 {
+    /* Marker: reached early_param -> force WDT reset within ~1 s */
+	{
+		void __iomem *wdt;
+
+		wdt = early_ioremap(0x10060000, SZ_4K);
+		if (wdt) {
+			writel(0x100, wdt + 0x4);	/* WTDAT */
+			writel(0x100, wdt + 0x8);	/* WTCNT */
+			early_iounmap(wdt, SZ_4K);
+		}
+		for (;;)
+			cpu_relax();
+	}
+    
 	void __iomem *dma;
 	u32 size, ctrl;
 

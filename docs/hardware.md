@@ -93,3 +93,13 @@ Plan: generate upstream-style clock tables from CAL-IF with a script rather than
   selected by ABL via root `soc_id`: 0x09855000 (A0), 0x09855001 (B0, this unit), none (ipop).
   Board DT is applied by ABL as an overlay from `dtbo`.
 - Stock cmdline: `earlycon=exynos4210,0x10A00000 console=ttySAC0,115200 ...`
+
+### 2026-12-08: unexplained hard reset on stock Android
+Stock Android rebooted ~83 s after boot, power key not pressed by the user.
+PMIC/ABL signature: S2MPG12 PWRONSRC 0x4, OFFSRC1 0x10, OFFSRC2 0x0, S2MPG13 OFFSRC1 0x11,
+RST_STAT 0xc0000 PIN_RESET|PO_RESET, reason 0xcccc longkey,master_dc.
+Reference: a deliberate 10-15 s power-key hold gives the IDENTICAL signature.
+=> PMIC saw a real long press on the power-key line (suspect intermittent key/flex
+or mechanical pressure). Stock kernel was running: unrelated to mainline work.
+PO_RESET wipes ramoops (LNXDBG magic bit-decayed); take the bugreport on first Android boot.
+Bit meanings of PWRONSRC/OFFSRC are not defined in downstream or mainline headers.
