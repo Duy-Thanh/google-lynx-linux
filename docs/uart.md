@@ -77,6 +77,11 @@ Mainline has no DSS driver, so the reason stays stale; ramoops may be wiped afte
 panic. If confirmed, add a dev-only panic hook writing 0xBABA to the DSS header
 (not for upstream). Source: private/google-modules/soc/gs/drivers/soc/google/debug/.
 
+DSS header layout (downstream `include/dt-bindings/soc/google/debug-snapshot-def.h`):
+EMERGENCY_REASON at header+0x300 (0xBABA panic, 0xCAFE normal reboot), SCRATCH at +0x100,
+PANIC_STRING at +0xC00. Header physical address: TODO (downstream reserved-memory).
+First mainline boot confirmed: ABL wiped ramoops ("No kernel logs") with stale 0xCAFE.
+
 ## Debug strategy by failure point
 | Kernel dies | Tool |
 |-------------|------|
