@@ -33,7 +33,9 @@ AVB_SPL="${AVB_SPL:-2026-12-05}"
 JOBS="${JOBS:-$(nproc)}"
 
 BAUD="${BAUD:-3000000}"
-CMDLINE="earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,${BAUD}n8 clk_ignore_unused panic=5"
+# EARLYCON="" disables earlycon (unset = default)
+EARLYCON="${EARLYCON-earlycon=exynos4210,mmio32,0x10A00000}"
+CMDLINE="${EARLYCON:+$EARLYCON }console=ttySAC0,${BAUD}n8 clk_ignore_unused panic=5"
 CMDLINE="${CMDLINE} ${EXTRA_CMDLINE:-}"
 
 kmake() {
