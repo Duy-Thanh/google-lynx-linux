@@ -4,6 +4,7 @@
  *
  * Phase 1 draft. Console: earlycon on UART (0x10a00000) + simple-framebuffer
  * left running by the bootloader.
+ 
  */
 
 /dts-v1/;
@@ -26,6 +27,9 @@
 		 * S6E3FC5, 1080x2400, command mode).
 		 * ASSUMPTION: same splash address as gs101 Pixel 6 (0xfac00000).
 		 * Verify on device before relying on it.
+         * WRONG for gs201: 0xfac00000 lies inside the Wi-Fi CMA region
+		 * (wifi_region 0xfa800000-0xfcffffff, Android dmesg). Real splash
+		 * address TBD from Android dmesg reserved-memory list.
 		 */
 		framebuffer0: framebuffer-0 {
 			compatible = "simple-framebuffer";

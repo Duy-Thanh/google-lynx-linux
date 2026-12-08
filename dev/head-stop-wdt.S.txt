@@ -1,0 +1,10 @@
+DEV ONLY: insert right after "SYM_CODE_START(primary_entry)" in arch/arm64/kernel/head.S.
+Stops the APC watchdogs armed by ABL ("Reboot reason 0xcbea - APC Watchdog Early"),
+until a real s3c2410/gs201 watchdog driver is enabled.
+
+	/* DEV: stop bootloader-armed APC watchdogs (WTCON = 0), MMU is off here */
+	movz	x0, #0x1006, lsl #16	// 0x10060000 watchdog_cl0
+	str	wzr, [x0]
+	movz	x0, #0x1007, lsl #16	// 0x10070000 watchdog_cl1
+	str	wzr, [x0]
+	dsb	sy
