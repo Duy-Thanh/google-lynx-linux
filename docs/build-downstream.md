@@ -48,3 +48,5 @@ Building an Android kernel was dropped: the project targets mainline only.
 | 2026-12-07 | + `--use_prebuilt_gki=false` | 3 s | - | FAIL: still fetches `gki_prebuilts` (system_dlkm.modules.load 404); flag alone is not enough |
 | 2026-12-07 | + `--use_signed_prebuilts=false` | 4 s | - | FAIL: `@gki_prebuilts//system_dlkm.modules.load` still fetched (hard reference, not flag-gated) |
 | 2026-12-07 | `:kernel` + `KLEAF_DOWNLOAD_BUILD_NUMBER_MAP=` | 2 s | - | FAIL: lynx `:kernel` always bases on `@gki_prebuilts` (needs `vmlinux.symvers`); public tree cannot build without internal artifacts |
+| 2026-12-08 | v4 kernel-only (stock DTB), Image.lz4 34 MB, panic=0 | back to fastboot | - | - | kernel oversized: CONFIG_MODULES=n turned all =m into =y; stock lz4 is ~16 MB |
+| 2026-12-08 | normal-size kernel (lz4 17.5 MB), HDR=4 and HDR=2, panic=0 | back to fastboot after ~3-5 s, both | 0xcafe (stale) | - | same with stock DT -> not our DT. Hypothesis: bootloader-armed watchdog (PWRONSRC 0x4 vs 0x20 on normal boot) |

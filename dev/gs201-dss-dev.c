@@ -33,6 +33,10 @@
 
 #define DSS_PANIC_STRING_LEN		256
 
+#define GS201_WDT_CL0_BASE		0x10060000
+#define GS201_WDT_CL1_BASE		0x10070000
+#define S3C2410_WTCON			0x00
+
 static void __iomem *dss_header;
 
 static int gs201_dss_panic(struct notifier_block *nb, unsigned long event,
@@ -56,10 +60,31 @@ static struct notifier_block gs201_dss_panic_nb = {
 	.priority = INT_MAX,
 };
 
+/* DEV ONLY: stop watchdogs left running by the bootloader (no wdt driver yet) */
+static void __init gs201_stop_bootloader_wdt(void)
+{
+	static const phys_addr_t bases[] = { GS201_WDT_CL0_BASE, GS201_WDT_CL1_BASE };
+	void __iomem *wdt;
+	u32 wtcon;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(bases); i++) {
+		wdt = ioremap(bases[i], SZ_4K);
+		if (!wdt)
+			continue;
+		wtcon = readl(wdt + S3C2410_WTCON);
+		writel(0, wdt + S3C2410_WTCON);
+		pr_info("gs201-dss-dev: wdt@%pa WTCON %#x -> 0\n", &bases[i], wtcon);
+		iounmap(wdt);
+	}
+}
+
 static int __init gs201_dss_dev_init(void)
 {
 	if (!of_machine_is_compatible("google,gs201"))
 		return 0;
+
+    gs201_stop_bootloader_wdt();
 
 	dss_header = ioremap(DSS_HEADER_ADDR, DSS_MAP_SIZE);
 	if (!dss_header) {
