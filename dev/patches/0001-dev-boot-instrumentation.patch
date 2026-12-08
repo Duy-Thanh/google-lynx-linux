@@ -1,0 +1,863 @@
+diff --git a/arch/arm64/boot/dts/exynos/google/Makefile b/arch/arm64/boot/dts/exynos/google/Makefile
+index 7385f82b0..91e6dbbac 100644
+--- a/arch/arm64/boot/dts/exynos/google/Makefile
++++ b/arch/arm64/boot/dts/exynos/google/Makefile
+@@ -2,4 +2,5 @@
+ 
+ dtb-$(CONFIG_ARCH_EXYNOS) += \
+ 	gs101-oriole.dtb \
+-	gs101-raven.dtb
++	gs101-raven.dtb \
++	gs201-lynx.dtb
+diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
+new file mode 100644
+index 000000000..33f8097b5
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
+@@ -0,0 +1,56 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Google Pixel 7a (lynx) - minimal bring-up skeleton
++ *
++ * Phase 1 draft. Console: earlycon on UART (0x10a00000) + simple-framebuffer
++ * left running by the bootloader.
++ */
++
++/dts-v1/;
++
++#include "gs201.dtsi"
++
++/ {
++	model = "Google Pixel 7a";
++	compatible = "google,gs201-lynx", "google,gs201";
++
++    /* Required by ABL to select the DTB: Product ID 0x09855, rev B0 (stock DTB value) */
++	soc_id = <0x09855001>;
++
++	chosen {
++		/* Bootloader expects bootargs specified otherwise it crashes (gs101) */
++		bootargs = "";
++
++		/*
++		 * Display framebuffer as set up by the bootloader (ABL log:
++		 * S6E3FC5, 1080x2400, command mode).
++		 * ASSUMPTION: same splash address as gs101 Pixel 6 (0xfac00000).
++		 * Verify on device before relying on it.
++		 */
++		framebuffer0: framebuffer-0 {
++			compatible = "simple-framebuffer";
++			memory-region = <&cont_splash_mem>;
++			width = <1080>;
++			height = <2400>;
++			stride = <(1080 * 4)>;
++			format = "a8r8g8b8";
++		};
++	};
++};
++
++&reserved_memory {
++	cont_splash_mem: splash@fac00000 {
++		reg = <0x0 0xfac00000 (1080 * 2400 * 4)>;
++		no-map;
++	};
++
++    /* Downstream debug-snapshot header, read by ABL (DSS_HEADER_ADDR) */
++	dss_header: dss-header@d8100000 {
++		reg = <0x0 0xd8100000 0x10000>;
++		no-map;
++	};
++};
++
++&ext_26m {
++	clock-frequency = <26000000>;
++};
+\ No newline at end of file
+diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
+new file mode 100644
+index 000000000..f548b2d4e
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
+@@ -0,0 +1,200 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
++ *
++ * Phase 1 draft: CPUs, PSCI, GIC, arch timer, ramoops.
++ * No clock/pinctrl/USI drivers yet: the bootloader leaves UART, timer and
++ * display clocks running; boot with clk_ignore_unused and earlycon.
++ *
++ * Sources: downstream kernel/devices/google/gs201 (android-gs-lynx-6.1-android16),
++ * structure follows mainline gs101.dtsi.
++ */
++
++#include <dt-bindings/interrupt-controller/arm-gic.h>
++
++/ {
++	compatible = "google,gs201";
++	#address-cells = <2>;
++	#size-cells = <1>;
++
++	interrupt-parent = <&gic>;
++
++	/* 26 MHz on gs201 (CAL-IF FIXEDRATE OSCCLK_*), gs101 uses 24.576 MHz */
++	ext_26m: clock-1 {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-output-names = "oscclk";
++	};
++
++	cpus {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		cpu-map {
++			cluster0 {
++				core0 {
++					cpu = <&cpu0>;
++				};
++
++				core1 {
++					cpu = <&cpu1>;
++				};
++
++				core2 {
++					cpu = <&cpu2>;
++				};
++
++				core3 {
++					cpu = <&cpu3>;
++				};
++			};
++
++			cluster1 {
++				core0 {
++					cpu = <&cpu4>;
++				};
++
++				core1 {
++					cpu = <&cpu5>;
++				};
++			};
++
++			cluster2 {
++				core0 {
++					cpu = <&cpu6>;
++				};
++
++				core1 {
++					cpu = <&cpu7>;
++				};
++			};
++		};
++
++		cpu0: cpu@0 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x0000>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <250>;
++		};
++
++		cpu1: cpu@100 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x0100>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <250>;
++		};
++
++		cpu2: cpu@200 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x0200>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <250>;
++		};
++
++		cpu3: cpu@300 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x0300>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <250>;
++		};
++
++		cpu4: cpu@400 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a78";
++			reg = <0x0400>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <927>;
++		};
++
++		cpu5: cpu@500 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a78";
++			reg = <0x0500>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <927>;
++		};
++
++		cpu6: cpu@600 {
++			device_type = "cpu";
++			compatible = "arm,cortex-x1";
++			reg = <0x0600>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
++		};
++
++		cpu7: cpu@700 {
++			device_type = "cpu";
++			compatible = "arm,cortex-x1";
++			reg = <0x0700>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
++		};
++	};
++
++	/* ect node is required to be present by bootloader (as on gs101) */
++	ect {
++	};
++
++	psci {
++		compatible = "arm,psci-1.0";
++		method = "smc";
++	};
++
++	reserved_memory: reserved-memory {
++		ranges;
++		#address-cells = <2>;
++		#size-cells = <1>;
++
++		/* Same region as downstream gs201-rmem.dtsi */
++		ramoops@fd3ff000 {
++			compatible = "ramoops";
++			reg = <0x0 0xfd3ff000 0x400000>;
++			console-size = <0x200000>;
++			pmsg-size = <0x200000>;
++		};
++	};
++
++	soc: soc@0 {
++		compatible = "simple-bus";
++		ranges = <0x0 0x0 0x0 0x40000000>;
++		#address-cells = <1>;
++		#size-cells = <1>;
++
++		gic: interrupt-controller@10400000 {
++			compatible = "arm,gic-v3";
++			reg = <0x10400000 0x10000>,	/* GICD */
++			      <0x10440000 0x100000>;	/* GICR * 8 */
++			#address-cells = <0>;
++			#interrupt-cells = <4>;
++			interrupt-controller;
++			interrupts = <GIC_PPI 9 IRQ_TYPE_LEVEL_HIGH 0>;
++
++			ppi-partitions {
++				ppi_cluster0: interrupt-partition-0 {
++					affinity = <&cpu0 &cpu1 &cpu2 &cpu3>;
++				};
++
++				ppi_cluster1: interrupt-partition-1 {
++					affinity = <&cpu4 &cpu5>;
++				};
++
++				ppi_cluster2: interrupt-partition-2 {
++					affinity = <&cpu6 &cpu7>;
++				};
++			};
++		};
++	};
++
++	timer {
++		compatible = "arm,armv8-timer";
++		interrupts =
++		   <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_LOW) 0>,
++		   <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_LOW) 0>,
++		   <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_LOW) 0>,
++		   <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_LOW) 0>;
++	};
++};
+\ No newline at end of file
+diff --git a/arch/arm64/include/asm/dev_progress.h b/arch/arm64/include/asm/dev_progress.h
+new file mode 100644
+index 000000000..1e1facdd8
+--- /dev/null
++++ b/arch/arm64/include/asm/dev_progress.h
+@@ -0,0 +1,23 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* DEV ONLY - NOT FOR UPSTREAM: progress code -> PMU alive SYSIP_DAT0 via EL3 SMC.
++ * ABL prints it after any reset as "Reboot mode: 0x...". */
++#ifndef __ASM_DEV_PROGRESS_H
++#define __ASM_DEV_PROGRESS_H
++
++#include <linux/types.h>
++
++static inline void dev_progress(u64 code)
++{
++	register u64 x0 asm("x0") = 0x82000504;	/* SMC_CMD_PRIV_REG */
++	register u64 x1 asm("x1") = 0x18060810;	/* PMU alive SYSIP_DAT0 */
++	register u64 x2 asm("x2") = 1;		/* PRIV_REG_OPTION_WRITE */
++	register u64 x3 asm("x3") = code;
++
++	asm volatile("smc #0"
++		     : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3)
++		     :
++		     : "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11",
++		       "x12", "x13", "x14", "x15", "x16", "x17", "memory");
++}
++
++#endif
+\ No newline at end of file
+diff --git a/arch/arm64/kernel/head.S b/arch/arm64/kernel/head.S
+index d6ba3c0af..20b1a2c14 100644
+--- a/arch/arm64/kernel/head.S
++++ b/arch/arm64/kernel/head.S
+@@ -82,9 +82,35 @@
+ 	 *  x20        primary_entry() .. __primary_switch()    CPU boot mode
+ 	 *  x21        primary_entry() .. start_kernel()        FDT pointer passed at boot in x0
+ 	 */
++
++/* DEV ONLY: progress code -> PMU alive SYSIP_DAT0 via EL3 (survives WDT reset) */
++	.macro	dev_progress, code
++	movz	x0, #0x0504
++	movk	x0, #0x8200, lsl #16		/* SMC_CMD_PRIV_REG */
++	movz	x1, #0x0810
++	movk	x1, #0x1806, lsl #16		/* 0x18060810 SYSIP_DAT0 */
++	mov	x2, #1				/* PRIV_REG_OPTION_WRITE */
++	mov	x3, #\code
++	smc	#0
++	.endm
+ SYM_CODE_START(primary_entry)
++	/*
++	 * DEV ONLY: reload the bootloader-armed APC watchdogs (~4 min).
++	 * MUST NOT touch x0-x3: they carry the boot arguments (x0 = FDT)
++	 * until preserve_boot_args saves them.
++	 */
++	movz	w10, #0xffff
++	movz	x9, #0x1006, lsl #16
++	str	w10, [x9, #4]			/* cl0 WTDAT */
++	str	w10, [x9, #8]			/* cl0 WTCNT */
++	movz	x9, #0x1007, lsl #16
++	str	w10, [x9, #4]			/* cl1 WTDAT */
++	str	w10, [x9, #8]			/* cl1 WTCNT */
++	dsb	sy
++
+ 	bl	record_mmu_state
+ 	bl	preserve_boot_args
++	dev_progress 0x31
+ 
+ 	adrp	x1, early_init_stack
+ 	mov	sp, x1
+@@ -242,6 +268,7 @@ SYM_FUNC_START_LOCAL(__primary_switched)
+ 	mov	x0, x20
+ 	bl	finalise_el2			// Prefer VHE if possible
+ 	ldp	x29, x30, [sp], #16
++	dev_progress 0x3b
+ 	bl	start_kernel
+ 	ASM_BUG()
+ SYM_FUNC_END(__primary_switched)
+@@ -508,6 +535,7 @@ SYM_FUNC_START_LOCAL(__primary_switch)
+ 	adrp	x1, reserved_pg_dir
+ 	adrp	x2, __pi_init_idmap_pg_dir
+ 	bl	__enable_mmu
++	dev_progress 0x33
+ 
+ 	adrp	x1, early_init_stack
+ 	mov	sp, x1
+diff --git a/arch/arm64/kernel/pi/map_kernel.c b/arch/arm64/kernel/pi/map_kernel.c
+index f9338257a..93c775740 100644
+--- a/arch/arm64/kernel/pi/map_kernel.c
++++ b/arch/arm64/kernel/pi/map_kernel.c
+@@ -239,6 +239,21 @@ static bool __init ng_mappings_allowed(void)
+ 	return true;
+ }
+ 
++/* DEV ONLY: progress code -> PMU alive SYSIP_DAT0 via EL3 SMC */
++static void __init dev_progress(u64 code)
++{
++	register u64 x0 asm("x0") = 0x82000504;	/* SMC_CMD_PRIV_REG */
++	register u64 x1 asm("x1") = 0x18060810;	/* SYSIP_DAT0 */
++	register u64 x2 asm("x2") = 1;		/* WRITE */
++	register u64 x3 asm("x3") = code;
++
++	asm volatile("smc #0"
++		     : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3)
++		     :
++		     : "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11",
++		       "x12", "x13", "x14", "x15", "x16", "x17", "memory");
++}
++
+ asmlinkage void __init early_map_kernel(u64 boot_status, phys_addr_t fdt)
+ {
+ 	static char const chosen_str[] __initconst = "/chosen";
+@@ -249,12 +264,16 @@ asmlinkage void __init early_map_kernel(u64 boot_status, phys_addr_t fdt)
+ 	int chosen;
+ 	void *fdt_mapped = map_fdt(fdt);
+ 
+-	/* Clear BSS and the initial page tables */
++	dev_progress(0x34);
++
+ 	memset(__bss_start, 0, (char *)init_pg_end - (char *)__bss_start);
++	dev_progress(0x35);
+ 
+ 	/* Parse the command line for CPU feature overrides */
+ 	chosen = fdt_path_offset(fdt_mapped, chosen_str);
++	dev_progress(0x36);
+ 	init_feature_override(boot_status, fdt_mapped, chosen);
++	dev_progress(0x37);
+ 
+ 	if (IS_ENABLED(CONFIG_ARM64_64K_PAGES) && !cpu_has_lva()) {
+ 		va_bits = VA_BITS_MIN;
+@@ -281,10 +300,13 @@ asmlinkage void __init early_map_kernel(u64 boot_status, phys_addr_t fdt)
+ 
+ 		kaslr_offset |= kaslr_seed & ~(MIN_KIMG_ALIGN - 1);
+ 	}
++	dev_progress(0x38);
+ 
+ 	if (IS_ENABLED(CONFIG_ARM64_LPA2) && va_bits > VA_BITS_MIN)
+ 		remap_idmap_for_lpa2();
+ 
+ 	va_base = KIMAGE_VADDR + kaslr_offset;
++	dev_progress(0x39);
+ 	map_kernel(kaslr_offset, va_base - pa_base, root_level);
++	dev_progress(0x3a);
+ }
+diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
+index a707deba6..a54f373ff 100644
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -55,6 +55,8 @@
+ #include <asm/xen/hypervisor.h>
+ #include <asm/mmu_context.h>
+ 
++#include <asm/dev_progress.h>
++
+ static int num_standard_resources;
+ static struct resource *standard_resources;
+ 
+@@ -192,6 +194,16 @@ static void __init setup_machine_fdt(phys_addr_t dt_phys)
+ 		 * or oops, so the least terrible thing to do is cpu_relax(),
+ 		 * or else we could end-up printing non-initialized data, etc.
+ 		 */
++		
++		 /* DEV marker: invalid DT -> force cl0 WDT reset within ~1 s */
++		{
++			void __iomem *wdt = early_ioremap(0x10060000, SZ_4K);
++
++			if (wdt) {
++				writel_relaxed(0x100, wdt + 0x4);	/* WTDAT */
++				writel_relaxed(0x100, wdt + 0x8);	/* WTCNT */
++			}
++		}
+ 		while (true)
+ 			cpu_relax();
+ 	}
+@@ -288,8 +300,10 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ 
+ 	early_fixmap_init();
+ 	early_ioremap_init();
++	dev_progress(0x3c);
+ 
+ 	setup_machine_fdt(__fdt_pointer);
++	dev_progress(0x3d);
+ 
+ 	/*
+ 	 * Initialise the static keys early as they may be enabled by the
+@@ -297,6 +311,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ 	 */
+ 	jump_label_init();
+ 	parse_early_param();
++	dev_progress(0x3e);
+ 
+ 	dynamic_scs_init();
+ 
+diff --git a/drivers/clocksource/exynos_mct.c b/drivers/clocksource/exynos_mct.c
+index da09f467a..bdaaff85e 100644
+--- a/drivers/clocksource/exynos_mct.c
++++ b/drivers/clocksource/exynos_mct.c
+@@ -696,5 +696,5 @@ static int __init mct_init_ppi(struct device_node *np)
+ {
+ 	return mct_init_dt(np, MCT_INT_PPI);
+ }
+-TIMER_OF_DECLARE(exynos4210, "samsung,exynos4210-mct", mct_init_spi);
+-TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
++// TIMER_OF_DECLARE(exynos4210, "samsung,exynos4210-mct", mct_init_spi);
++// TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
+diff --git a/drivers/soc/samsung/Makefile b/drivers/soc/samsung/Makefile
+index 636a76260..4f8e2890e 100644
+--- a/drivers/soc/samsung/Makefile
++++ b/drivers/soc/samsung/Makefile
+@@ -14,3 +14,5 @@ obj-$(CONFIG_EXYNOS_PMU_ARM_DRIVERS)	+= exynos3250-pmu.o exynos4-pmu.o \
+ obj-$(CONFIG_EXYNOS_REGULATOR_COUPLER) += exynos-regulator-coupler.o
+ 
+ obj-$(CONFIG_SAMSUNG_PM_CHECK)	+= s3c-pm-check.o
++obj-y += gs201-dss-dev.o
++obj-y += gs201-fbprobe.o
+diff --git a/drivers/soc/samsung/gs201-dss-dev.c b/drivers/soc/samsung/gs201-dss-dev.c
+new file mode 100644
+index 000000000..71212e5fa
+--- /dev/null
++++ b/drivers/soc/samsung/gs201-dss-dev.c
+@@ -0,0 +1,86 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * DEV ONLY - NOT FOR UPSTREAM.
++ *
++ * gs201 bring-up helpers until real drivers exist:
++ *  - On panic, write DSS_SIGN_PANIC to the debug-snapshot (DSS) header so the
++ *    Pixel bootloader (ABL) may keep ramoops, then force an immediate
++ *    watchdog reset (PSCI SYSTEM_RESET/OFF appear not to work here).
++ *  - head.S re-arms the APC watchdogs with a ~80 s timeout, so a hung kernel
++ *    still gets a warm reset with RAM (ramoops) preserved.
++ *
++ * Values from downstream include/dt-bindings/soc/google/debug-snapshot-def.h,
++ * drivers/soc/google/debug/debug-snapshot-local.h and gs201.dtsi.
++ */
++
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/notifier.h>
++#include <linux/of.h>
++#include <linux/panic_notifier.h>
++#include <linux/sizes.h>
++#include <linux/string.h>
++#include <linux/delay.h>
++
++#define DSS_HEADER_ADDR			0xd8100000
++#define DSS_OFFSET_SCRATCH		0x100
++#define DSS_OFFSET_EMERGENCY_REASON	0x300
++#define DSS_OFFSET_PANIC_STRING		0xc00
++#define DSS_SIGN_SCRATCH		0xd
++#define DSS_SIGN_PANIC			0xbaba
++#define DSS_PANIC_STRING_LEN		256
++
++#define GS201_WDT_CL0_BASE		0x10060000
++#define GS201_WDT_CL1_BASE		0x10070000
++#define S3C2410_WTCNT			0x08
++
++static void __iomem *dss_header;
++static void __iomem *wdt[2];
++
++static int gs201_dss_panic(struct notifier_block *nb, unsigned long event,
++			   void *data)
++{
++	char msg[DSS_PANIC_STRING_LEN] = "Kernel panic";
++	int i;
++
++	if (dss_header) {
++		if (data)
++			strscpy(msg, data, sizeof(msg));
++		memcpy_toio(dss_header + DSS_OFFSET_PANIC_STRING, msg, strlen(msg) + 1);
++		writel(DSS_SIGN_PANIC, dss_header + DSS_OFFSET_EMERGENCY_REASON);
++	}
++
++	/* Let printk flush to ramoops, then fire the (armed) watchdogs now */
++	mdelay(500);
++	for (i = 0; i < ARRAY_SIZE(wdt); i++)
++		if (wdt[i])
++			writel(1, wdt[i] + S3C2410_WTCNT);
++
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block gs201_dss_panic_nb = {
++	.notifier_call = gs201_dss_panic,
++	.priority = INT_MIN,	/* run last, after other panic notifiers */
++};
++
++static int __init gs201_dss_dev_init(void)
++{
++	if (!of_machine_is_compatible("google,gs201"))
++		return 0;
++
++	dss_header = ioremap(DSS_HEADER_ADDR, SZ_4K);
++	if (dss_header)
++		writel(DSS_SIGN_SCRATCH, dss_header + DSS_OFFSET_SCRATCH);
++
++	wdt[0] = ioremap(GS201_WDT_CL0_BASE, SZ_4K);
++	wdt[1] = ioremap(GS201_WDT_CL1_BASE, SZ_4K);
++
++	atomic_notifier_chain_register(&panic_notifier_list, &gs201_dss_panic_nb);
++	pr_info("gs201-dss-dev: panic hook ready (DSS %s, wdt %s/%s)\n",
++		dss_header ? "ok" : "fail", wdt[0] ? "ok" : "fail",
++		wdt[1] ? "ok" : "fail");
++	return 0;
++}
++early_initcall(gs201_dss_dev_init);
+\ No newline at end of file
+diff --git a/drivers/soc/samsung/gs201-fbprobe.c b/drivers/soc/samsung/gs201-fbprobe.c
+new file mode 100644
+index 000000000..9099fd358
+--- /dev/null
++++ b/drivers/soc/samsung/gs201-fbprobe.c
+@@ -0,0 +1,163 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * DEV ONLY - NOT FOR UPSTREAM.
++ *
++ * Find the framebuffer the Pixel bootloader (ABL) is scanning out and expose it
++ * as a "simple-framebuffer" so fbcon/simpledrm show the kernel log on the panel.
++ *
++ * ABL programs DPP channel 0 (attr 0x50047, DMA regs at 0x1c0b0000, see stock
++ * gs201 DTB drmdpp@1C0B0000). The framebuffer address is read back from the
++ * DPP RDMA registers (downstream display/samsung/cal_9845/regs-dpp.h):
++ *   RDMA_IN_CTRL_0   0x08  image format in bits [13:8]
++ *   RDMA_SRC_SIZE    0x10  full frame height [31:16] / width [15:0] (pixels)
++ *   RDMA_BASEADDR_Y8 0x40  base address
++ *
++ * Enable with kernel parameter "gs201_fbprobe". The region is reserved with
++ * memblock from the early_param hook, before the page allocator can use it.
++ */
++
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/memblock.h>
++#include <linux/platform_data/simplefb.h>
++#include <linux/platform_device.h>
++#include <asm/early_ioremap.h>
++#include <linux/string.h>
++#include <asm/setup.h>
++
++#define GS201_DPP0_DMA_BASE	0x1c0b0000
++#define RDMA_IN_CTRL_0		0x08
++#define RDMA_SRC_SIZE		0x10
++#define RDMA_BASEADDR_Y8	0x40
++
++static phys_addr_t fb_base;
++static u32 fb_width, fb_height, fb_fmt;
++
++static const char *gs201_fb_format(u32 idma_fmt)
++{
++	switch (idma_fmt) {
++	case 2: return "a8b8g8r8";	/* IDMA ABGR8888 */
++	case 3: return "a8r8g8b8";	/* IDMA ARGB8888 */
++	case 6: return "x8b8g8r8";	/* IDMA XBGR8888 */
++	case 7: return "x8r8g8b8";	/* IDMA XRGB8888 */
++	default: return "a8r8g8b8";	/* best guess */
++	}
++}
++
++/* Paint rows [y0, y1) with an opaque colour (alpha 0xff in the top byte) */
++static void gs201_fb_paint(u32 *fb, u32 stride_px, u32 y0, u32 y1, u32 argb)
++{
++	u32 x, y;
++
++	for (y = y0; y < y1; y++)
++		for (x = 0; x < stride_px; x++)
++			fb[y * stride_px + x] = argb;
++}
++
++static int __init gs201_fbprobe_early(char *arg)
++{
++    /* Marker: reached early_param -> force WDT reset within ~1 s */
++	{
++		void __iomem *wdt;
++
++		wdt = early_ioremap(0x10060000, SZ_4K);
++		if (wdt) {
++			writel(0x100, wdt + 0x4);	/* WTDAT */
++			writel(0x100, wdt + 0x8);	/* WTCNT */
++			early_iounmap(wdt, SZ_4K);
++		}
++		for (;;)
++			cpu_relax();
++	}
++    
++	void __iomem *dma;
++	u32 size, ctrl;
++
++	dma = early_ioremap(GS201_DPP0_DMA_BASE, SZ_4K);
++	if (!dma)
++		return 0;
++
++	fb_base = readl(dma + RDMA_BASEADDR_Y8);
++	size = readl(dma + RDMA_SRC_SIZE);
++	ctrl = readl(dma + RDMA_IN_CTRL_0);
++	fb_fmt = (ctrl >> 8) & 0x3f;
++
++	/*
++	 * fbcon/simpledrm write pixels with alpha = 0, which the DPU blends as
++	 * fully transparent (black screen). Switch the DMA format to the
++	 * X (ignore alpha) variant: ABGR8888 (2) -> XBGR8888 (6),
++	 * ARGB8888 (3) -> XRGB8888 (7).
++	 */
++	if (fb_fmt == 2 || fb_fmt == 3) {
++		fb_fmt += 4;
++		ctrl = (ctrl & ~(0x3f << 8)) | (fb_fmt << 8);
++		writel(ctrl, dma + RDMA_IN_CTRL_0);
++	}
++	early_iounmap(dma, SZ_4K);
++
++	fb_width = size & 0xffff;
++	fb_height = size >> 16;
++
++	/* Sanity: DRAM starts at 0x80000000 on gs201; expect ~1080x2400 */
++	if (fb_base < 0x80000000 || fb_width < 640 || fb_width > 4096 ||
++	    fb_height < 640 || fb_height > 4096) {
++		fb_base = 0;
++		return 0;
++	}
++
++	memblock_reserve(fb_base, PAGE_ALIGN(fb_width * fb_height * 4));
++
++	/* Marker 1 (red, rows 0-49): reached early_param. Uncached mapping. */
++	{
++		u32 *fb = (u32 __force *)early_ioremap(fb_base, fb_width * 50 * 4);
++
++		if (fb) {
++			gs201_fb_paint(fb, fb_width, 0, 50, 0xffff0000);
++			early_iounmap((void __iomem __force *)fb, fb_width * 50 * 4);
++		}
++	}
++	return 0;
++}
++early_param("gs201_fbprobe", gs201_fbprobe_early);
++
++static int __init gs201_fbprobe_register(void)
++{
++	struct simplefb_platform_data pd = { 0 };
++	struct resource res = { 0 };
++	struct platform_device *pdev;
++
++	if (!fb_base)
++		return 0;
++
++    /* Marker 2 (green, rows 100-399): reached device_initcall */
++	{
++		u32 *fb = memremap(fb_base, fb_width * fb_height * 4, MEMREMAP_WC);
++
++		if (fb) {
++			gs201_fb_paint(fb, fb_width, 100, 400, 0xff00ff00);
++			memunmap(fb);
++		}
++	}
++
++	/* This run: markers only, do not hand the buffer to simpledrm/fbcon */
++	if (!strstr(boot_command_line, "gs201_fbprobe=fbcon"))
++		return 0;
++
++	pd.width = 1080;	/* visible size of the S6E3FC5 panel */
++	pd.height = 2400;
++	pd.stride = fb_width * 4;
++	pd.format = gs201_fb_format(fb_fmt);
++
++	res.start = fb_base;
++	res.end = fb_base + fb_width * fb_height * 4 - 1;
++	res.flags = IORESOURCE_MEM;
++
++	pdev = platform_device_register_resndata(NULL, "simple-framebuffer", 0,
++						 &res, 1, &pd, sizeof(pd));
++	pr_info("gs201-fbprobe: fb %pa %ux%u fmt %u (%s): %s\n", &fb_base,
++		fb_width, fb_height, fb_fmt, pd.format,
++		IS_ERR(pdev) ? "register failed" : "registered");
++	return 0;
++}
++device_initcall(gs201_fbprobe_register);
+\ No newline at end of file
+diff --git a/init/main.c b/init/main.c
+index f14780345..029b8dfe3 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -114,6 +114,7 @@
+ #include <asm/setup.h>
+ #include <asm/sections.h>
+ #include <asm/cacheflush.h>
++#include <asm/dev_progress.h>
+ 
+ #define CREATE_TRACE_POINTS
+ #include <trace/events/initcall.h>
+@@ -1077,6 +1078,8 @@ void start_kernel(void)
+ 	page_address_init();
+ 	pr_notice("%s", linux_banner);
+ 	setup_arch(&command_line);
++	dev_progress(0x40);
++
+ 	mm_core_init_early();
+ 	/* Static keys and static calls are needed by LSMs */
+ 	jump_label_init();
+@@ -1117,6 +1120,8 @@ void start_kernel(void)
+ 	sort_main_extable();
+ 	trap_init();
+ 	mm_core_init();
++	dev_progress(0x41);
++
+ 	maple_tree_init();
+ 	poking_init();
+ 	ftrace_init();
+@@ -1170,6 +1175,8 @@ void start_kernel(void)
+ 	softirq_init();
+ 	vdso_setup_data_pages();
+ 	timekeeping_init();
++
++	dev_progress(0x46);
+ 	time_init();
+ 
+ 	/* This must be after timekeeping is initialized */
+@@ -1184,6 +1191,8 @@ void start_kernel(void)
+ 	call_function_init();
+ 	WARN(!irqs_disabled(), "Interrupts were enabled early\n");
+ 
++	dev_progress(0x47);
++
+ 	early_boot_irqs_disabled = false;
+ 	local_irq_enable();
+ 
+@@ -1195,6 +1204,8 @@ void start_kernel(void)
+ 	 * this. But we do want output early, in case something goes wrong.
+ 	 */
+ 	console_init();
++	dev_progress(0x42);
++
+ 	if (panic_later)
+ 		panic("Too many boot %s vars at `%s'", panic_later,
+ 		      panic_param);
+@@ -1256,6 +1267,8 @@ void start_kernel(void)
+ 	arch_post_acpi_subsys_init();
+ 	kcsan_init();
+ 
++	dev_progress(0x43);
++
+ 	/* Do the rest non-__init'ed, we're now alive */
+ 	rest_init();
+ 
+@@ -1625,6 +1638,8 @@ static int __ref kernel_init(void *unused)
+ {
+ 	int ret;
+ 
++	dev_progress(0x44);
++
+ 	init_userspace_fs();
+ 
+ 	/*
+@@ -1658,6 +1673,7 @@ static int __ref kernel_init(void *unused)
+ 	do_sysctl_args();
+ 
+ 	if (ramdisk_execute_command) {
++		dev_progress(0x45);
+ 		ret = run_init_process(ramdisk_execute_command);
+ 		if (!ret)
+ 			return 0;
+diff --git a/kernel/panic.c b/kernel/panic.c
+index 91e48d33b..b0c925eb2 100644
+--- a/kernel/panic.c
++++ b/kernel/panic.c
+@@ -41,6 +41,8 @@
+ #include <asm/sections.h>
+ #include <kunit/test-bug.h>
+ 
++#include <asm/dev_progress.h>
++
+ #define PANIC_TIMER_STEP 100
+ #define PANIC_BLINK_SPD 18
+ #define PANIC_MSG_BUFSZ 1024
+@@ -586,6 +588,7 @@ void __weak arch_do_panic(void) {}
+  */
+ void vpanic(const char *fmt, va_list args)
+ {
++	dev_progress(0x4f);
+ 	static char buf[PANIC_MSG_BUFSZ];
+ 	long i, i_next = 0, len;
+ 	int state = 0;
