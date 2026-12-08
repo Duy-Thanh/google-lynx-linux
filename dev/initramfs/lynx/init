@@ -1,0 +1,29 @@
+#!/lynx/busybox sh
+# DEV: first mainline userspace on lynx. Collect info into the kernel log, then panic
+# on purpose (sysrq-c) so ramoops survives the DSS/WDT reset and shows up as LAST KMSG.
+B=/lynx/busybox
+$B mkdir -p /proc /sys /dev /lynx/bin
+$B mount -t proc proc /proc
+$B mount -t sysfs sysfs /sys
+$B mount -t devtmpfs devtmpfs /dev 2>/dev/null
+$B mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+$B --install -s /lynx/bin
+export PATH=/lynx/bin
+
+log() { echo "LYNX: $*" > /dev/kmsg; }
+dump() { log "==== $1"; sh -c "$2" 2>&1 | while read -r l; do log "$l"; done; }
+
+log "hello from /lynx/init (pid $$)"
+dump "uname" "uname -a"
+dump "cmdline" "cat /proc/cmdline"
+dump "dt model/compatible" "cat /proc/device-tree/model; echo; tr '\0' ' ' < /proc/device-tree/compatible; echo"
+dump "platform devices BOUND" "for d in /sys/bus/platform/devices/*; do [ -e \$d/driver ] && echo \"\$(basename \$d) -> \$(basename \$(readlink \$d/driver))\"; done"
+dump "platform devices count (all / bound)" "ls /sys/bus/platform/devices | wc -l; for d in /sys/bus/platform/devices/*; do [ -e \$d/driver ] && echo x; done | wc -l"
+dump "deferred probe" "cat /sys/kernel/debug/devices_deferred"
+dump "regulators" "ls /sys/class/regulator 2>/dev/null | head -n 20"
+dump "clk summary (head)" "head -n 30 /sys/kernel/debug/clk/clk_summary"
+dump "block" "ls /sys/class/block"
+dump "udc" "ls /sys/class/udc"
+log "done, triggering panic for ramoops capture"
+sleep 1
+echo c > /proc/sysrq-trigger

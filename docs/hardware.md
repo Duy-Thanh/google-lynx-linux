@@ -113,3 +113,4 @@ reserved 81c00000-8201ffff, 87fff000-87ffffff, 90000000-90039fff)
 High reserved: abl@f8800000, dss_log@fd3f0000, debug_kinfo@fd3fe000, ramoops@fd3ff000,
 bldr_log@fd800000, suspend_diag_log@fd90c000.
 ABL loads the kernel Image at PA 0x80000000. Stock GKI image_size 0x22c0000 (_end 0x822c0000).
+Correction: arch timer / system counter on gs201 runs at 24.576 MHz (same as gs101).
