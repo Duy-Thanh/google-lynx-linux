@@ -103,3 +103,13 @@ Reference: a deliberate 10-15 s power-key hold gives the IDENTICAL signature.
 or mechanical pressure). Stock kernel was running: unrelated to mainline work.
 PO_RESET wipes ramoops (LNXDBG magic bit-decayed); take the bugreport on first Android boot.
 Bit meanings of PWRONSRC/OFFSRC are not defined in downstream or mainline headers.
+
+### Stock memory map (Android /proc/iomem, root)
+80000000-901fffff System RAM (GKI: code 80010000-81bfffff, data 82020000-822bffff,
+reserved 81c00000-8201ffff, 87fff000-87ffffff, 90000000-90039fff)
+90200000-905fffff reserved (gsa@90200000); 90600000-91dfffff RAM;
+91e00000-973fffff reserved (tpu_ctx, tpu_fw@93000000, aoc@94000000, xhci_dma@97000000);
+97400000-97ffffff RAM; 98000000-984fffff reserved (gxp_fw, gxp_scratchpad); 98500000-b4ffffff RAM.
+High reserved: abl@f8800000, dss_log@fd3f0000, debug_kinfo@fd3fe000, ramoops@fd3ff000,
+bldr_log@fd800000, suspend_diag_log@fd90c000.
+ABL loads the kernel Image at PA 0x80000000. Stock GKI image_size 0x22c0000 (_end 0x822c0000).

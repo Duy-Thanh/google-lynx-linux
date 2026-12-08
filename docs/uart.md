@@ -82,6 +82,13 @@ EMERGENCY_REASON at header+0x300 (0xBABA panic, 0xCAFE normal reboot), SCRATCH a
 PANIC_STRING at +0xC00. Header physical address: TODO (downstream reserved-memory).
 First mainline boot confirmed: ABL wiped ramoops ("No kernel logs") with stale 0xCAFE.
 
+### klog partition (found 2026-12-08)
+/dev/block/by-name/klog (sda2, 16 MiB) holds bootloader logs incl. post-WDT DSS dump
+(RST_STAT, S2D status, core reg table). Restricted from `fastboot fetch`; readable with
+root: `su -c dd if=/dev/block/by-name/klog of=/sdcard/klog.img bs=1M`.
+Some lines bit-flipped (RAM decay copied to flash). S2D full dump blocked: "No PD user consent".
+dpm_a/dpm_b (36 KiB): debug policy (ABL: "[DPM] check header failed").
+
 ## Debug strategy by failure point
 | Kernel dies | Tool |
 |-------------|------|

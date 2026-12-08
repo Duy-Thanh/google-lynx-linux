@@ -44,6 +44,42 @@ Goal: boot mainline with `dts/gs201-lynx.dts`, no rootfs. Expected result: kerne
    `awk '/------ LAST KMSG/,/was the duration of .LAST KMSG/'` to `~/lastkmsg-<run>.txt`.
 4. Read the log before changing anything.
 
+> CORRECTION 2026-12-08: stopwatch shows a FAST WDT reset takes ~60-72 s until the logo
+> disappears (command-mode panel holds the image; BL2 ~11 s; display re-init). Earlier
+> bisection verdicts judged by eye ("hang" vs "immediate") are UNRELIABLE. Proven by
+> stopwatch: control marker placed AFTER fdt_path_offset() fired (71.8 s), so
+> fdt_path_offset does NOT hang. Bisection after __enable_mmu must be redone with a stopwatch
+> and a measured real-hang baseline.
+
+> LESSON: arm64 boot protocol — x0 = FDT PA, x1-x3 = 0 on entry. Any code placed before
+> preserve_boot_args in primary_entry must not touch x0-x3.
+
+`0x4f` đặt ở `vpanic()` là đúng chỗ.
+
+**Build và boot**
+```bash
+cd ~/google-lynx-linux
+EARLYCON="" HDR=4 EXTRA_CMDLINE="" \
+KSRC=~/src/linux OUT=~/src/out-lynx \
+DTB=~/src/out-lynx/arch/arm64/boot/dts/exynos/google/gs201-lynx.dtb \
+	scripts/build-kernel.sh > ~/build.log 2>&1 && \
+	grep -E 'init/main.o|kernel/panic.o|kernel/setup.o' ~/build.log && \
+	strings -n 8 ~/src/out-lynx/boot-lynx.img | grep -m1 'console=ttySAC0' && \
+	{ adb reboot bootloader 2>/dev/null; fastboot boot ~/src/out-lynx/boot-lynx.img; } || \
+	tail -n 30 ~/build.log
+```
+
+**Get log**: 
+```bash
+mkdir -p ~/logs/run-main && cd ~/logs/run-main
+adb wait-for-device
+adb bugreport bugreport.zip && unzip -o -q bugreport.zip -d br
+BR=$(ls -t br/bugreport-*.txt | head -1)
+awk '/^------ LAST KMSG/,/was the duration of .LAST KMSG/' "$BR" > lastkmsg.txt
+grep -a -nE 'Reboot mode|Reboot reason|RST_STAT' lastkmsg.txt
+grep -a -c 'Linux version' lastkmsg.txt
+```
+
 ## Results
 | Date | Image | Screen | oem dmesg reset reason | LAST KMSG | Notes |
 |------|-------|--------|------------------------|-----------|-------|
@@ -60,3 +96,12 @@ Goal: boot mainline with `dts/gs201-lynx.dts`, no rootfs. Expected result: kerne
 | 2026-12-08 | marker in early_map_kernel just before map_kernel() | logo ~4 min | 0xcbea WDT | | Not hit: culprit in map_fdt / BSS clear / feature override / LVA-LPA2 / kaslr_early_init |
 | 2026-12-08 | marker in early_map_kernel after init_feature_override | logo ~4 min | 0xcbea WDT | | Not hit: culprit in map_fdt / BSS memset / fdt_path_offset+init_feature_override |
 | 2026-12-08 | marker in early_map_kernel right after map_fdt (before BSS memset) | reset almost immediately | | | map_fdt OK. Culprit: BSS memset (0xD1000 past Image file end, image_size 0x29c0000) or DT parse (/chosen + feature override) |
+| 2026-12-08 | report (_text >> 16) & 0xff with tag 0x2100 | WDT | | ABL: "Reboot mode: 0x2100" | ABL prints >= 16 bits of SYSIP_DAT0. _text bits 23..16 = 0x00 |
+| 2026-12-08 | report fdt PA via SYSIP_DAT0 | WDT | | ABL: "Reboot mode: 0x10070000" | ROOT CAUSE FOUND: fdt = 0x10070000 = WDT cl1 base. Our DEV watchdog block at the top of primary_entry used x0/x1 as scratch BEFORE preserve_boot_args, clobbering x0 (FDT pointer per arm64 boot protocol). All "early hang" results since the WDT hack were caused by this. Fix: use x9/x10 |
+| 2026-12-08 | page-by-page BSS clear with per-page progress | WDT | | ABL: "Reboot mode: 0x828ef000" | Dies on the FIRST BSS page (0x828EF000). Next: plain store vs DC ZVA probe |
+| 2026-12-08 | BSS probe: plain stores at 0x828ef000 / 0x82900000 / init_pg_end-8, then DC ZVA | WDT | | ABL: "Reboot mode: 0x3f3" | Plain stores to the whole BSS range work. A single DC ZVA on 0x828ef000 HANGS. memset (DC ZVA path) is the culprit, not the memory region |
+| 2026-12-08 | halt at 0x43 (before rest_init) | fast reboot | RST_STAT PIN|PO, power on source 0x80, mode 0x0 | | Power-loss reset happens BEFORE rest_init |
+| 2026-12-08 | halt at 0x40 (after setup_arch) | logo stays (spinning) | (pending: expect WDT, mode 0x40) | | setup_arch OK; culprit between setup_arch and rest_init |
+| 2026-12-08 | halt at 0x40 (after setup_arch) | spins, WDT after ~4 min | [PRE] CLUSTER0_NONCPU_WDTRESET, mode 0x40 | | setup_arch fully OK |
+| 2026-12-08 | halt at 0x42 (after console_init) | fast reboot | PIN|PO, power on source 0x80, mode 0x0 | | Power-loss reset happens between setup_arch and console_init. Suspect time_init -> of_clk_init binding mainline gs101 CMU drivers to the stock gs201 DT |
+| 2026-12-08 | MCT disabled, no halt points, PSTORE_RAM on, syscon reboot drivers off | panic -> DSS WDT reset | [PRE] "Attempted to kill init! exitcode=0x00007f00", reason 0xbaba Kernel PANIC, mode 0x4f | **FULL Linux log in LAST KMSG** | MILESTONE: mainline 7.4-rc6 boots to userspace on Pixel 7a in ~0.57 s (stock DT+DTBO from ABL, Android initrd). Android /init exits 127 -> panic. gs201-dss-dev panic notifier works. CORRECTION: DRAM/ramoops DOES survive the WDT reset; earlier "DRAM wiped" conclusion was an artifact of the x0-clobber bugs |
