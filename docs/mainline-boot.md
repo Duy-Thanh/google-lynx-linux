@@ -42,3 +42,6 @@ Goal: boot mainline with `dts/gs201-lynx.dts`, no rootfs. Expected result: kerne
 |------|-------|--------|------------------------|-----------|-------|
 | 2026-12-07 | - | - | - | - | DT compiles cleanly (`make exynos/google/gs201-lynx.dtb`, LLVM=1, no warnings) |
 | 2026-12-07 | header v2 + DTB, LLVM=1 | black, then back to fastboot | 0xcafe (stale), mode 0xfc Bootloader (stale) | "No kernel logs" (ABL wiped ramoops, as predicted) | ABL accepts `fastboot boot`; kernel ran and reset; next: DSS panic hook |
+| 2026-12-08 | v2 + DTB, Image.gz, DSS hook, panic=5 | black, back to fastboot | 0xcafe (stale) | No kernel logs | DSS hook had no visible effect |
+| 2026-12-08 | v2 + DTB, Image.gz, panic=0 | back to fastboot | 0xcafe | - | still resets -> reset is not kernel panic path |
+| 2026-12-08 | v2 + DTB, Image (raw), panic=0 | back to fastboot after 3-5 s | - | - | same; next: compare with stock factory boot.img |

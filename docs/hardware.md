@@ -85,3 +85,11 @@ Source: `private/google-modules/soc/gs/drivers/soc/google/cal-if/gs201/`
 Many bases appear to match gs101 (TOP, MISC, PERIC0/1, HSI0, HSI2); APM differs.
 Verify against mainline `gs101.dtsi` before reusing anything.
 Plan: generate upstream-style clock tables from CAL-IF with a script rather than by hand.
+
+## Stock boot chain (factory CP4A.261205.008.B2)
+- boot.img: header v4, kernel only, LZ4 legacy (~16 MB), no ramdisk, no DTB.
+- init_boot.img: generic ramdisk. vendor_boot.img: vendor ramdisk + cmdline + bootconfig, no DTB.
+- vendor_kernel_boot.img: header v4, vendor (module) ramdisk + DTB = 3 concatenated SoC DTBs,
+  selected by ABL via root `soc_id`: 0x09855000 (A0), 0x09855001 (B0, this unit), none (ipop).
+  Board DT is applied by ABL as an overlay from `dtbo`.
+- Stock cmdline: `earlycon=exynos4210,0x10A00000 console=ttySAC0,115200 ...`

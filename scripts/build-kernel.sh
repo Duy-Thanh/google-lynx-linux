@@ -3,6 +3,7 @@
 # Usage:
 #   KSRC=~/src/linux DTB=path/to/gs201-lynx.dtb scripts/build-kernel.sh
 # Env:
+#   KIMG       kernel image to pack: Image (default, uncompressed) or Image.gz
 #   LLVM       1 (default): build with clang/lld; 0: use CROSS gcc
 #   BAUD       console baud (default: 3000000, as set by `fastboot oem uart config`)
 #   KSRC       kernel source tree (required)
@@ -21,10 +22,11 @@ CROSS="${CROSS:-aarch64-unknown-linux-gnu-}"
 LLVM="${LLVM:-1}"   # 1 = build with clang/lld (no cross gcc needed)
 DEFCONFIG="${DEFCONFIG:-defconfig}"
 HDR="${HDR:-2}"
+KIMG="${KIMG:-Image.lz4}"
 JOBS="${JOBS:-$(nproc)}"
 
 BAUD="${BAUD:-3000000}"
-CMDLINE="earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,${BAUD}n8 clk_ignore_unused panic=5"
+CMDLINE="earlycon=exynos4210,mmio32,0x10A00000 console=ttySAC0,${BAUD}n8 clk_ignore_unused panic=0"
 CMDLINE="${CMDLINE} ${EXTRA_CMDLINE:-}"
 
 kmake() {
@@ -37,7 +39,7 @@ kmake() {
 
 mkdir -p "$OUT"
 [ -f "$OUT/.config" ] || kmake "$DEFCONFIG"
-kmake Image.gz dtbs
+kmake "$KIMG" dtbs
 
 echo "kernel: $OUT/arch/arm64/boot/Image.gz"
 [ "${SKIP_BOOTIMG:-0}" = 1 ] && exit 0
@@ -50,7 +52,7 @@ command -v mkbootimg >/dev/null || {
 
 args=(
 	--header_version "$HDR"
-	--kernel "$OUT/arch/arm64/boot/Image.gz"
+	--kernel "$OUT/arch/arm64/boot/$KIMG"
 	--cmdline "$CMDLINE"
 	--output "$OUT/boot-lynx.img"
 )
