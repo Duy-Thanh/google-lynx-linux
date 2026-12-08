@@ -3,7 +3,7 @@
 # Usage:
 #   KSRC=~/src/linux DTB=path/to/gs201-lynx.dtb scripts/build-kernel.sh
 # Env:
-#   KIMG       kernel image to pack: Image (default, uncompressed) or Image.gz
+#   KIMG       kernel image to pack: Image.lz4 (default, stock format), Image or Image.gz
 #   LLVM       1 (default): build with clang/lld; 0: use CROSS gcc
 #   BAUD       console baud (default: 3000000, as set by `fastboot oem uart config`)
 #   KSRC       kernel source tree (required)
@@ -41,7 +41,7 @@ mkdir -p "$OUT"
 [ -f "$OUT/.config" ] || kmake "$DEFCONFIG"
 kmake "$KIMG" dtbs
 
-echo "kernel: $OUT/arch/arm64/boot/Image.gz"
+echo "kernel: $OUT/arch/arm64/boot/$KIMG ($(stat -c %s "$OUT/arch/arm64/boot/$KIMG") bytes)"
 [ "${SKIP_BOOTIMG:-0}" = 1 ] && exit 0
 
 : "${DTB:?set DTB to the dtb to pack}"
