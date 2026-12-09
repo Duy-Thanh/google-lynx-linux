@@ -23,8 +23,8 @@
 
 	chosen {
 		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
-		/* scsi_mod.scan=manual (DEV): a broken UFS link must not block init; scan by hand */
-	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init scsi_mod.scan=manual";
+		/* add ufs_exynos.dev_probe=0 to skip UFS at boot if it ever breaks again */
+	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init";
 	};
 
 	/* 8 GiB LPDDR5: 0x80000000-0xffffffff and 0x880000000-0x9ffffffff */
