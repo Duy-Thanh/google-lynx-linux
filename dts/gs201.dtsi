@@ -231,6 +231,18 @@
 			};
 		};
 
+		cmu_peric1: clock-controller@10c00000 {
+			/* DEV stage 1: registered read-only, no consumers yet */
+			compatible = "google,gs201-cmu-peric1";
+			reg = <0x10c00000 0x10000>;
+			#clock-cells = <1>;
+
+			clocks = <&ext_24_5m>,
+				 <&cmu_top CLK_CLKCMU_PERIC1_NOC>,
+				 <&cmu_top CLK_CLKCMU_PERIC1_IP>;
+			clock-names = "oscclk", "bus", "ip";
+		};
+
 		cmu_top: clock-controller@1e080000 {
 			/* DEV stage 1: registered read-only, no consumers yet */
 			compatible = "google,gs201-cmu-top";

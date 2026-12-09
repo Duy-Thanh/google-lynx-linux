@@ -192,7 +192,7 @@ def emit(soc, cmu, prefix):
     ids = [bind_id(prefix, c["id"]) for k in ("PLL", "MUX", "DIV", "GATE") for c in clocks[k]]
     w(f"/* dt-bindings: {cmu} */")
     for i, cid in enumerate(ids, 1):
-        w(f"#define {cid.ljust(56)}{i}")
+        w(f"#define {cid.ljust(55)} {i}")
     w("")
 
     summary = {k: len(v) for k, v in clocks.items()}
