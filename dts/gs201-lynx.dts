@@ -304,16 +304,13 @@
  */
 &ufs_0 {
 	/*
-	 * DEV stage 3c test: with dma-coherent the NOP OUT responses read back as
-	 * all-zero ("Invalid device management cmd response: 0"), i.e. the CPU sees
-	 * stale cache lines. Try non-coherent DMA (cache maintenance) instead.
+	 * dma-coherent (from gs201.dtsi) is back for stage 3e: the all-zero NOP OUT
+	 * responses were caused by the PRDT byte-granularity quirk, not coherency.
 	 */
-	/delete-property/ dma-coherent;
 	/*
-	 * DEV stage 3c test: HS-G4 gives "samsung-ufs-phy: failed to get cdr lock",
-	 * a DL error (0x80000002) and the first SCSI command times out. Try HS-G1.
+	 * HS-G1 worked once the 38.4 MHz refclk PHY setting was added (CDR locks).
+	 * DEV stage 3d: no gear limit, let it negotiate HS-G4 like ABL.
 	 */
-	limit-hs-gear = <1>;
 	status = "okay";
 };
 
