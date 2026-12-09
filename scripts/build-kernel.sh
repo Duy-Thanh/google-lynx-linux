@@ -95,7 +95,7 @@ args=(
 # the kernel uses the DTB built in via drivers/soc/samsung/dev-lynx-dtb.o; refuse
 # to package a kernel whose embedded copy differs from the freshly built DTB
 EMB=$(mktemp)
-llvm-objcopy -O binary -j .init.rodata "$OUT/drivers/soc/samsung/dev-lynx-dtb.o" "$EMB"
+llvm-objcopy -O binary -j .rodata "$OUT/drivers/soc/samsung/dev-lynx-dtb.o" "$EMB"
 if ! cmp -s "$EMB" "$DTB"; then
 	rm -f "$EMB"
 	echo "embedded DTB (dev-lynx-dtb.o) differs from $DTB: rm the .o and rebuild" >&2

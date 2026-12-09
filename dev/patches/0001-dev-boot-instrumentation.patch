@@ -11,10 +11,10 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..5d7ce46eb
+index 000000000..2ddf5ef02
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,322 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Google Pixel 7a (lynx)
@@ -27,6 +27,8 @@ index 000000000..5d7ce46eb
 +
 +/dts-v1/;
 +
++#include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/usb/pd.h>
 +#include "gs201.dtsi"
 +
 +/ {
@@ -38,7 +40,8 @@ index 000000000..5d7ce46eb
 +
 +	chosen {
 +		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
-+		bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init";
++		/* scsi_mod.scan=manual (DEV): a broken UFS link must not block init; scan by hand */
++	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init scsi_mod.scan=manual";
 +	};
 +
 +	/* 8 GiB LPDDR5: 0x80000000-0xffffffff and 0x880000000-0x9ffffffff */
@@ -50,33 +53,11 @@ index 000000000..5d7ce46eb
 +		      <0x9 0x80000000 0x80000000>;
 +	};
 +
-+    /*
-+	 * DEV: USB is left powered and clocked by ABL (fastboot). Until the CMU and
-+	 * S2MPG12 (ACPM) drivers exist, describe its inputs as fixed placeholders.
-+	 * PHY ref = 19.2 MHz (SSPPLLCTL.FSEL = 0 read back on device, stock
-+	 * phy_ref_clock = 19200000). dwc3 ref = 40 MHz as on gs101.
++	/*
++	 * DEV: USB supplies are left on by ABL. Until the S2MPG12 (ACPM) regulators
++	 * exist, describe them with one always-on placeholder. USB clocks come from
++	 * CMU_HSI0 (real gates since DEV stage 2c).
 +	 */
-+	clk_usb_dummy: clock-usb-dummy {
-+		compatible = "fixed-clock";
-+		#clock-cells = <0>;
-+		clock-frequency = <26000000>;
-+		clock-output-names = "usb_dummy";
-+	};
-+
-+	clk_usb_phy_ref: clock-usb-phy-ref {
-+		compatible = "fixed-clock";
-+		#clock-cells = <0>;
-+		clock-frequency = <19200000>;
-+		clock-output-names = "usb_phy_ref";
-+	};
-+
-+	clk_usb_dwc3_ref: clock-usb-dwc3-ref {
-+		compatible = "fixed-clock";
-+		#clock-cells = <0>;
-+		clock-frequency = <40000000>;
-+		clock-output-names = "usb_dwc3_ref";
-+	};
-+
 +	reg_usb_dummy: regulator-usb-dummy {
 +		compatible = "regulator-fixed";
 +		regulator-name = "usb_dummy";
@@ -230,8 +211,12 @@ index 000000000..5d7ce46eb
 +};
 +
 +&usbdrd31_phy {
-+	clocks = <&clk_usb_dummy>, <&clk_usb_phy_ref>, <&clk_usb_dummy>,
-+		 <&clk_usb_dummy>, <&clk_usb_dummy>;
++	/* real CMU_HSI0 gates (DEV stage 2c); ref = 19.2 MHz, matches SSPPLLCTL FSEL */
++	clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_ACLK_PHYCTRL>,
++		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB20_PHY_REFCLK_26>,
++		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_CTRL_IPCLKPORT_ACLK>,
++		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_CTRL_IPCLKPORT_PCLK>,
++		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USBDPPHY_SCL_APB_PCLK>;
 +	clock-names = "phy", "ref", "ctrl_aclk", "ctrl_pclk", "scl_pclk";
 +	pll-supply = <&reg_usb_dummy>;
 +	dvdd-usb20-supply = <&reg_usb_dummy>;
@@ -239,29 +224,125 @@ index 000000000..5d7ce46eb
 +	vdd33-usb20-supply = <&reg_usb_dummy>;
 +	vdda-usbdp-supply = <&reg_usb_dummy>;
 +	vddh-usbdp-supply = <&reg_usb_dummy>;
++	/*
++	 * Type-C orientation switch: on detach (orientation NONE) the PHY driver
++	 * drops UTMI FORCE_VBUSVALID/BVALID, on attach it forces them again, so
++	 * the link sees unplug/replug (DEV stage 1g, like gs101 Pixel 6).
++	 */
++	orientation-switch;
 +	status = "okay";
++
++	port {
++		usbdrd31_phy_orien_switch: endpoint {
++			remote-endpoint = <&usbc0_orien_sw>;
++		};
++	};
 +};
 +
 +&usbdrd31 {
-+	clocks = <&clk_usb_dummy>, <&clk_usb_dummy>, <&clk_usb_dummy>, <&clk_usb_dummy>;
++	/* real CMU_HSI0 gates (DEV stage 2c) */
++	clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_BUS_CLK_EARLY>,
++		 <&cmu_hsi0 CLK_CLK_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB31DRD_SUSPEND_CLK_26>,
++		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_LINK_IPCLKPORT_ACLK>,
++		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_LINK_IPCLKPORT_PCLK>;
 +	clock-names = "bus_early", "susp_clk", "link_aclk", "link_pclk";
 +	status = "okay";
 +};
 +
 +&usbdrd31_dwc3 {
-+	clocks = <&clk_usb_dwc3_ref>;
++	/* real CMU_HSI0 ref clock (DEV stage 2c-2): 19.2 MHz despite the "_40" name */
++	clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB31DRD_REF_CLK_40>;
 +	clock-names = "ref";
++	/*
++	 * DEV stage 1g-a: still peripheral-only. "usb-role-switch" is set only so
++	 * that dwc3_get_extcon() returns early: without it, it follows the PHY
++	 * graph port (orientation switch) to the connector and defers forever
++	 * ("failed to get extcon"). In peripheral mode dwc3 does not use the
++	 * property otherwise. OTG + real role switch (1g-b) failed with
++	 * "IRQ index 0 not found" / "failed to initialize peripheral": TODO.
++	 */
 +	dr_mode = "peripheral";
++	usb-role-switch;
 +	maximum-speed = "high-speed";	/* USB2 only for now: no USB3/DP PHY bring-up */
 +	status = "okay";
 +};
-\ No newline at end of file
++
++/* USI13 in I2C mode: bus of the MAX77759 TCPC (0x25), per downstream gs201-common-typec.dtsi */
++&usi13 {
++	samsung,mode = <USI_MODE_I2C>;
++	status = "okay";
++};
++
++&hsi2c_13 {
++	status = "okay";
++
++	/*
++	 * MAX77759 TCPC (VENDOR_ID 0x0b6a, PRODUCT_ID 0x7759 read on lynx).
++	 * DEV stage 1f/1g: sink-only, data device-only, PD disabled, no vbus-supply
++	 * (never sources VBUS). Linked to the PHY orientation switch (1g-a); no
++	 * dwc3 role switch yet (1g-b).
++	 * IRQ: gpa9-7, active low (downstream usbpd,usbpd_int).
++	 */
++	maxtcpci: usb-typec@25 {
++		compatible = "maxim,max77759-tcpci", "maxim,max33359";
++		reg = <0x25>;
++		interrupts-extended = <&gpa9 7 IRQ_TYPE_LEVEL_LOW>;
++
++		connector {
++			compatible = "usb-c-connector";
++			label = "USB-C";
++			data-role = "device";
++			power-role = "sink";
++			self-powered;
++			op-sink-microwatt = <2500000>;
++			sink-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_USB_COMM)>;
++			pd-disable;
++			typec-power-opmode = "default";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				port@0 {
++					reg = <0>;
++
++					usbc0_orien_sw: endpoint {
++						remote-endpoint = <&usbdrd31_phy_orien_switch>;
++					};
++				};
++			};
++		};
++	};
++};
++
++/*
++ * UFS (DEV stage 3c). vcc: downstream uses a GPIO (gpp0-1) fixed regulator
++ * that ABL leaves on; not described yet, so no vcc-supply (optional in ufshcd).
++ */
++&ufs_0 {
++	/*
++	 * DEV stage 3c test: with dma-coherent the NOP OUT responses read back as
++	 * all-zero ("Invalid device management cmd response: 0"), i.e. the CPU sees
++	 * stale cache lines. Try non-coherent DMA (cache maintenance) instead.
++	 */
++	/delete-property/ dma-coherent;
++	/*
++	 * DEV stage 3c test: HS-G4 gives "samsung-ufs-phy: failed to get cdr lock",
++	 * a DL error (0x80000002) and the first SCSI command times out. Try HS-G1.
++	 */
++	limit-hs-gear = <1>;
++	status = "okay";
++};
++
++&ufs_0_phy {
++	status = "okay";
++};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..18c9db97d
+index 000000000..c7ec508c8
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,505 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -276,6 +357,7 @@ index 000000000..18c9db97d
 +
 +#include <dt-bindings/clock/google,gs201.h>
 +#include <dt-bindings/interrupt-controller/arm-gic.h>
++#include <dt-bindings/soc/samsung,exynos-usi.h>
 +
 +/ {
 +	compatible = "google,gs201";
@@ -293,6 +375,10 @@ index 000000000..18c9db97d
 +		compatible = "fixed-clock";
 +		#clock-cells = <0>;
 +		clock-output-names = "oscclk";
++	};
++
++	aliases {
++		pinctrl0 = &pinctrl_gpio_alive;
 +	};
 +
 +	cpus {
@@ -491,6 +577,253 @@ index 000000000..18c9db97d
 +				snps,has-lpm-erratum;
 +				snps,dis_u2_susphy_quirk;
 +				snps,dis_u3_susphy_quirk;
++				status = "disabled";
++			};
++		};
++
++		cmu_hsi0: clock-controller@11000000 {
++			/* DEV stage 1: registered read-only, no consumers yet */
++			compatible = "google,gs201-cmu-hsi0";
++			reg = <0x11000000 0x10000>;
++			#clock-cells = <1>;
++
++			clocks = <&ext_24_5m>,
++				 <&cmu_top CLK_CLKCMU_HSI0_NOC>,
++				 <&cmu_top CLK_CLKCMU_HSI0_DPGTC>,
++				 <&cmu_top CLK_CLKCMU_HSI0_USB31DRD>,
++				 <&cmu_top CLK_GOUT_CLKCMU_HSI0_USBDPDBG>;
++			clock-names = "oscclk", "bus", "dpgtc", "usb31drd", "usbdpdbg";
++		};
++
++		cmu_hsi2: clock-controller@14400000 {
++			/* DEV stage 1: registered read-only, no consumers yet */
++			compatible = "google,gs201-cmu-hsi2";
++			reg = <0x14400000 0x10000>;
++			#clock-cells = <1>;
++
++			clocks = <&ext_24_5m>,
++				 <&cmu_top CLK_CLKCMU_HSI2_NOC>,
++				 <&cmu_top CLK_CLKCMU_HSI2_PCIE>,
++				 <&cmu_top CLK_CLKCMU_HSI2_UFS_EMBD>,
++				 <&cmu_top CLK_CLKCMU_HSI2_MMC_CARD>;
++			clock-names = "oscclk", "bus", "pcie", "ufs_embd", "mmc_card";
++		};
++
++		cmu_peric1: clock-controller@10c00000 {
++			/* DEV stage 1: registered read-only, no consumers yet */
++			compatible = "google,gs201-cmu-peric1";
++			reg = <0x10c00000 0x10000>;
++			#clock-cells = <1>;
++
++			clocks = <&ext_24_5m>,
++				 <&cmu_top CLK_CLKCMU_PERIC1_NOC>,
++				 <&cmu_top CLK_CLKCMU_PERIC1_IP>;
++			clock-names = "oscclk", "bus", "ip";
++		};
++
++		pinctrl_gpio_alive: pinctrl@180d0000 {
++			/*
++			 * GPIO_ALIVE. Bank layout (pins, 0x20 stride, EINT offsets) matches gs101,
++			 * verified on lynx: gpa9 CON 0xf00000f0 (pin 7 = EINT, TCPC IRQ),
++			 * EINT_CON/MASK/PEND of gpa9 at +0x718/+0x918/+0xa18. IRQs are the gs201
++			 * ones (downstream IRQ_ALIVE_EINTn). DEV: gs101 compatible, no pclk yet
++			 * (CMU_APM not described), alias pinctrl0 selects the ALIVE bank table.
++			 */
++			compatible = "google,gs101-pinctrl";
++			reg = <0x180d0000 0x1000>;
++
++			wakeup-interrupt-controller {
++				compatible = "google,gs101-wakeup-eint",
++					     "samsung,exynos850-wakeup-eint",
++					     "samsung,exynos7-wakeup-eint";
++			};
++
++			gpa0: gpa0-gpio-bank {
++				gpio-controller;
++				#gpio-cells = <2>;
++				interrupt-controller;
++				#interrupt-cells = <2>;
++				interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 1 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 2 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 3 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 6 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 7 IRQ_TYPE_LEVEL_HIGH 0>;
++			};
++
++			gpa1: gpa1-gpio-bank {
++				gpio-controller;
++				#gpio-cells = <2>;
++				interrupt-controller;
++				#interrupt-cells = <2>;
++				interrupts = <GIC_SPI 8 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 10 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 11 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 12 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 13 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 14 IRQ_TYPE_LEVEL_HIGH 0>;
++			};
++
++			gpa2: gpa2-gpio-bank {
++				gpio-controller;
++				#gpio-cells = <2>;
++				interrupt-controller;
++				#interrupt-cells = <2>;
++				/* 5 pins, downstream lists IRQs for pins 0-3 only (no ALIVE_EINT19) */
++				interrupts = <GIC_SPI 15 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 16 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 17 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 18 IRQ_TYPE_LEVEL_HIGH 0>;
++			};
++
++			gpa3: gpa3-gpio-bank {
++				gpio-controller;
++				#gpio-cells = <2>;
++				interrupt-controller;
++				#interrupt-cells = <2>;
++				interrupts = <GIC_SPI 19 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 20 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 21 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 22 IRQ_TYPE_LEVEL_HIGH 0>;
++			};
++
++			gpa4: gpa4-gpio-bank {
++				gpio-controller;
++				#gpio-cells = <2>;
++				interrupt-controller;
++				#interrupt-cells = <2>;
++				interrupts = <GIC_SPI 23 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 24 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 25 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 26 IRQ_TYPE_LEVEL_HIGH 0>;
++			};
++
++			gpa5: gpa5-gpio-bank {
++				gpio-controller;
++				#gpio-cells = <2>;
++				interrupt-controller;
++				#interrupt-cells = <2>;
++				interrupts = <GIC_SPI 27 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 29 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 30 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 31 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 32 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 33 IRQ_TYPE_LEVEL_HIGH 0>;
++			};
++
++			gpa9: gpa9-gpio-bank {
++				gpio-controller;
++				#gpio-cells = <2>;
++				interrupt-controller;
++				#interrupt-cells = <2>;
++				interrupts = <GIC_SPI 34 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 37 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 38 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 40 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 41 IRQ_TYPE_LEVEL_HIGH 0>;
++			};
++
++			gpa10: gpa10-gpio-bank {
++				gpio-controller;
++				#gpio-cells = <2>;
++				interrupt-controller;
++				#interrupt-cells = <2>;
++				interrupts = <GIC_SPI 42 IRQ_TYPE_LEVEL_HIGH 0>,
++					     <GIC_SPI 43 IRQ_TYPE_LEVEL_HIGH 0>;
++			};
++		};
++
++		sysreg_peric1: syscon@10c20000 {
++			compatible = "google,gs101-peric1-sysreg", "syscon";
++			reg = <0x10c20000 0x10000>;
++			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_SYSREG_PERIC1_IPCLKPORT_PCLK>;
++		};
++
++		sysreg_hsi2: syscon@14420000 {
++			compatible = "google,gs101-hsi2-sysreg", "syscon";
++			reg = <0x14420000 0x10000>;
++			clocks = <&cmu_hsi2 CLK_GOUT_BLK_HSI2_UID_SYSREG_HSI2_IPCLKPORT_PCLK>;
++		};
++
++		/*
++		 * UFS: same layout as gs101 per downstream gs201-ufs.dtsi (HCI/vendor HCI/
++		 * UNIPRO/UFSP, PHY at 0x14704000, PMU PHY isolation 0x3ec8, IOCC sysreg
++		 * 0x710); only the IRQ differs (SPI 453). DEV: gs101 compatibles, no
++		 * pinctrl (ufs_rst_n/refclk_out set up by ABL).
++		 */
++		ufs_0: ufs@14700000 {
++			/*
++			 * gs201 HCI takes UTRD response/PRDT offsets in DWORDs (standard),
++			 * unlike gs101 (UFSHCD_QUIRK_PRDT_BYTE_GRAN): downstream says
++			 * "UTRD bug fixed" (fixed-prdt-req_list-ocs). DEV patch adds
++			 * "google,gs201-ufs" to ufs-exynos.c without that quirk.
++			 */
++			compatible = "google,gs201-ufs", "google,gs101-ufs";
++			reg = <0x14700000 0x200>,
++			      <0x14701100 0x200>,
++			      <0x14780000 0xa000>,
++			      <0x14600000 0x100>;
++			reg-names = "hci", "vs_hci", "unipro", "ufsp";
++			interrupts = <GIC_SPI 453 IRQ_TYPE_LEVEL_HIGH 0>;
++			clocks = <&cmu_hsi2 CLK_GOUT_BLK_HSI2_UID_UFS_EMBD_IPCLKPORT_I_ACLK>,
++				 <&cmu_hsi2 CLK_GOUT_BLK_HSI2_UID_UFS_EMBD_IPCLKPORT_I_CLK_UNIPRO>,
++				 <&cmu_hsi2 CLK_GOUT_BLK_HSI2_UID_UFS_EMBD_IPCLKPORT_I_FMP_CLK>,
++				 <&cmu_hsi2 CLK_GOUT_BLK_HSI2_UID_QE_UFS_EMBD_HSI2_IPCLKPORT_ACLK>,
++				 <&cmu_hsi2 CLK_GOUT_BLK_HSI2_UID_QE_UFS_EMBD_HSI2_IPCLKPORT_PCLK>,
++				 <&cmu_hsi2 CLK_GOUT_BLK_HSI2_UID_SYSREG_HSI2_IPCLKPORT_PCLK>;
++			clock-names = "core_clk", "sclk_unipro_main", "fmp",
++				      "aclk", "pclk", "sysreg";
++			dma-coherent;
++			freq-table-hz = <0 0>, <0 0>, <0 0>, <0 0>, <0 0>, <0 0>;
++			phys = <&ufs_0_phy>;
++			phy-names = "ufs-phy";
++			samsung,sysreg = <&sysreg_hsi2 0x710>;
++			status = "disabled";
++		};
++
++		ufs_0_phy: phy@14704000 {
++			/* gs201: gs101 tables + 38.4 MHz refclk setting (PMA COMN 0xA4 = 0x22) */
++			compatible = "google,gs201-ufs-phy", "google,gs101-ufs-phy";
++			reg = <0x14704000 0x3000>;
++			reg-names = "phy-pma";
++			#phy-cells = <0>;
++			clocks = <&ext_24_5m>;
++			clock-names = "ref_clk";
++			samsung,pmu-syscon = <&pmu_system_controller>;
++			status = "disabled";
++		};
++
++		usi13: usi@10d600c0 {
++			/* downstream: hsi2c_13, samsung,usi-phandle = sysreg_peric1 (0x10c21000) + 0x14 */
++			compatible = "google,gs101-usi", "samsung,exynos850-usi";
++			reg = <0x10d600c0 0x20>;
++			ranges;
++			#address-cells = <1>;
++			#size-cells = <1>;
++			clocks = <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI13_USI_IPCLKPORT_PCLK>,
++				 <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI13_USI_IPCLKPORT_IPCLK>;
++			clock-names = "pclk", "ipclk";
++			samsung,sysreg = <&sysreg_peric1 0x1014>;
++			status = "disabled";
++
++			hsi2c_13: i2c@10d60000 {
++				compatible = "google,gs101-hsi2c",
++					     "samsung,exynosautov9-hsi2c";
++				reg = <0x10d60000 0xc0>;
++				#address-cells = <1>;
++				#size-cells = <0>;
++				clocks = <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI13_USI_IPCLKPORT_IPCLK>,
++					 <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI13_USI_IPCLKPORT_PCLK>;
++				clock-names = "hsi2c", "hsi2c_pclk";
++				interrupts = <GIC_SPI 695 IRQ_TYPE_LEVEL_HIGH 0>;
++				/* TODO: pinctrl (gpp25-0/1); DEV relies on the ABL pin setup */
 +				status = "disabled";
 +			};
 +		};
@@ -799,6 +1132,141 @@ index 73fad5709..412d4b2aa 100644
  	if (ret) {
  		exynos5_usbdrd_phy_isol(inst, true);
  		if (inst->phy_cfg->id == EXYNOS5_DRDPHY_UTMI)
+diff --git a/drivers/phy/samsung/phy-gs101-ufs.c b/drivers/phy/samsung/phy-gs101-ufs.c
+index a15e1f453..2011a1a2c 100644
+--- a/drivers/phy/samsung/phy-gs101-ufs.c
++++ b/drivers/phy/samsung/phy-gs101-ufs.c
+@@ -95,6 +95,81 @@ static const struct samsung_ufs_phy_cfg tensor_gs101_pre_init_cfg[] = {
+ 	END_UFS_PHY_CFG,
+ };
+ 
++/*
++ * DEV(lynx): gs201 = gs101 PHY tables plus the 38.4 MHz reference clock setting
++ * (downstream gs201 ufs-cal-if.c init_cfg_evt1). The PHY reset clears 0xA4 to
++ * 0x11 and CDR never locks in HS without it.
++ */
++static const struct samsung_ufs_phy_cfg tensor_gs201_pre_init_cfg[] = {
++	/* gs201 (CAL-IF USE_UFS_REFCLK = 38.4 MHz): PMA COMN 0xA4 = 0x22, as ABL leaves it */
++	PHY_COMN_REG_CFG(0x29, 0x22, PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x43, 0x10,  PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x3C, 0x14,  PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x46, 0x48,  PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x200, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x201, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x202, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x203, 0x0a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x204, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x205, 0x11, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x207, 0x0c, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2E1, 0xc0, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x22D, 0xb8, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x234, 0x60, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x238, 0x13, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x239, 0x48, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23A, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23B, 0x25, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23C, 0x2a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23D, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23E, 0x13, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23F, 0x13, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x240, 0x4a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x243, 0x40, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x244, 0x02, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x25D, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x25E, 0x3f, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x25F, 0xff, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x273, 0x33, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x274, 0x50, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x284, 0x02, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x285, 0x02, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2A2, 0x04, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x25D, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2FA, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x286, 0x03, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x287, 0x03, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x288, 0x03, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x289, 0x03, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B3, 0x04, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B6, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B7, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B8, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B9, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2BA, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2BB, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2BC, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2BD, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x29E, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2E4, 0x1a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2ED, 0x25, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x269, 0x1a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2F4, 0x2f, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34B, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34C, 0x23, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34D, 0x23, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34E, 0x45, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34F, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x350, 0x31, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x351, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x352, 0x02, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x353, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x354, 0x01, PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x43, 0x18, PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x43, 0x00, PWR_MODE_ANY),
++	END_UFS_PHY_CFG,
++};
++
+ static const struct samsung_ufs_phy_cfg tensor_gs101_pre_pwr_hs_config[] = {
+ 	PHY_TRSV_REG_CFG_GS101(0x369, 0x11, PWR_MODE_ANY),
+ 	PHY_TRSV_REG_CFG_GS101(0x246, 0x03, PWR_MODE_ANY),
+@@ -208,3 +283,23 @@ const struct samsung_ufs_phy_drvdata tensor_gs101_ufs_phy = {
+ 	.wait_for_cal = gs101_phy_wait_for_calibration,
+ 	.wait_for_cdr = gs101_phy_wait_for_cdr_lock,
+ };
++
++static const struct samsung_ufs_phy_cfg *tensor_gs201_ufs_phy_cfgs[CFG_TAG_MAX] = {
++	[CFG_PRE_INIT]		= tensor_gs201_pre_init_cfg,
++	[CFG_PRE_PWR_HS]	= tensor_gs101_pre_pwr_hs_config,
++	[CFG_POST_PWR_HS]	= tensor_gs101_post_pwr_hs_config,
++};
++
++const struct samsung_ufs_phy_drvdata tensor_gs201_ufs_phy = {
++	.cfgs = tensor_gs201_ufs_phy_cfgs,
++	.cfgs_hibern8 = tensor_gs101_hibern8_cfgs,
++	.isol = {
++		.offset = TENSOR_GS101_PHY_CTRL,
++		.mask = TENSOR_GS101_PHY_CTRL_MASK,
++		.en = TENSOR_GS101_PHY_CTRL_EN,
++	},
++	.clk_list = tensor_gs101_ufs_phy_clks,
++	.num_clks = ARRAY_SIZE(tensor_gs101_ufs_phy_clks),
++	.wait_for_cal = gs101_phy_wait_for_calibration,
++	.wait_for_cdr = gs101_phy_wait_for_cdr_lock,
++};
+diff --git a/drivers/phy/samsung/phy-samsung-ufs.c b/drivers/phy/samsung/phy-samsung-ufs.c
+index 56c2fa53b..eb614542e 100644
+--- a/drivers/phy/samsung/phy-samsung-ufs.c
++++ b/drivers/phy/samsung/phy-samsung-ufs.c
+@@ -354,6 +354,9 @@ static int samsung_ufs_phy_probe(struct platform_device *pdev)
+ 
+ static const struct of_device_id samsung_ufs_phy_match[] = {
+ 	{
++		.compatible = "google,gs201-ufs-phy",
++		.data = &tensor_gs201_ufs_phy,
++	}, {
+ 		.compatible = "google,gs101-ufs-phy",
+ 		.data = &tensor_gs101_ufs_phy,
+ 	}, {
+diff --git a/drivers/phy/samsung/phy-samsung-ufs.h b/drivers/phy/samsung/phy-samsung-ufs.h
+index f2c2e744e..29ad14045 100644
+--- a/drivers/phy/samsung/phy-samsung-ufs.h
++++ b/drivers/phy/samsung/phy-samsung-ufs.h
+@@ -159,5 +159,6 @@ extern const struct samsung_ufs_phy_drvdata exynosautov9_ufs_phy;
+ extern const struct samsung_ufs_phy_drvdata exynosautov920_ufs_phy;
+ extern const struct samsung_ufs_phy_drvdata fsd_ufs_phy;
+ extern const struct samsung_ufs_phy_drvdata tensor_gs101_ufs_phy;
++extern const struct samsung_ufs_phy_drvdata tensor_gs201_ufs_phy;
+ 
+ #endif /* _PHY_SAMSUNG_UFS_ */
 diff --git a/drivers/soc/samsung/Makefile b/drivers/soc/samsung/Makefile
 index 636a76260..f71d91fb0 100644
 --- a/drivers/soc/samsung/Makefile
@@ -815,17 +1283,22 @@ index 636a76260..f71d91fb0 100644
 +$(obj)/dev-lynx-dtb.o: arch/arm64/boot/dts/exynos/google/gs201-lynx.dtb
 diff --git a/drivers/soc/samsung/dev-lynx-dtb.S b/drivers/soc/samsung/dev-lynx-dtb.S
 new file mode 100644
-index 000000000..96da25728
+index 000000000..11dbac438
 --- /dev/null
 +++ b/drivers/soc/samsung/dev-lynx-dtb.S
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,18 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * DEV ONLY - NOT FOR UPSTREAM.
 + * Embed our own gs201-lynx.dtb; setup_arch() uses it instead of the stock DT
 + * that ABL passes (stock SoC DTB + DTBO overlay). Path is relative to objtree.
++ *
++ * Must NOT be __init: the unflattened device tree keeps pointers into this
++ * blob (property values such as "compatible"), so it has to outlive
++ * free_initmem(). In .init.rodata it was freed and reused after boot, which
++ * corrupted every DT string read later (e.g. driver bind from sysfs).
 + */
-+	.section .init.rodata, "a"
++	.section .rodata, "a"
 +	.balign	8
 +	.globl	dev_lynx_dtb
 +dev_lynx_dtb:
@@ -1096,6 +1569,107 @@ index 000000000..9099fd358
 +}
 +device_initcall(gs201_fbprobe_register);
 \ No newline at end of file
+diff --git a/drivers/ufs/host/ufs-exynos.c b/drivers/ufs/host/ufs-exynos.c
+index 265e01467..b76b9fefa 100644
+--- a/drivers/ufs/host/ufs-exynos.c
++++ b/drivers/ufs/host/ufs-exynos.c
+@@ -1767,6 +1767,8 @@ static int exynos_ufs_negotiate_pwr_mode(struct ufs_hba *hba,
+ 	/* This driver only support symmetric gear setting e.g. hs_tx_gear == hs_rx_gear */
+ 	host_params.hs_tx_gear = exynos_ufs_get_hs_gear(hba);
+ 	host_params.hs_rx_gear = exynos_ufs_get_hs_gear(hba);
++	/* DEV(lynx): honour "limit-hs-gear"/"limit-gear-rate" from DT */
++	ufshcd_parse_gear_limits(hba, &host_params);
+ 
+ 	return ufshcd_negotiate_pwr_params(&host_params, dev_max_params, dev_req_params);
+ }
+@@ -2068,6 +2070,21 @@ static int gs101_ufs_pre_link(struct exynos_ufs *ufs)
+ 	return 0;
+ }
+ 
++/*
++ * DEV(lynx): gs201 uses a 38.4 MHz UFS reference clock; downstream CAL-IF sets
++ * PCS attribute 0x202 = 0x2 (inside the 0x200 = 0x40 window) for that.
++ */
++static int gs201_ufs_pre_link(struct exynos_ufs *ufs)
++{
++	struct ufs_hba *hba = ufs->hba;
++
++	ufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x40);
++	ufshcd_dme_set(hba, UIC_ARG_MIB(0x202), 0x02);
++	ufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x0);
++
++	return gs101_ufs_pre_link(ufs);
++}
++
+ static int gs101_ufs_post_link(struct exynos_ufs *ufs)
+ {
+ 	struct ufs_hba *hba = ufs->hba;
+@@ -2126,6 +2143,15 @@ static struct ufs_hba_variant_ops ufs_hba_exynosauto_vh_ops = {
+ 	.link_startup_notify		= exynosauto_ufs_vh_link_startup_notify,
+ };
+ 
++/*
++ * DEV(lynx): do not probe at boot unless asked, so a broken UFS link cannot
++ * block init (ufshcd_async_scan is waited for before init runs). From a shell:
++ *   echo 1 > /sys/module/ufs_exynos/parameters/dev_probe
++ *   echo 14700000.ufs > /sys/bus/platform/drivers/exynos-ufshc/bind
++ */
++static bool dev_probe;
++module_param(dev_probe, bool, 0644);
++
+ static int exynos_ufs_probe(struct platform_device *pdev)
+ {
+ 	int err;
+@@ -2134,6 +2160,11 @@ static int exynos_ufs_probe(struct platform_device *pdev)
+ 	const struct exynos_ufs_drv_data *drv_data =
+ 		device_get_match_data(dev);
+ 
++	if (!dev_probe) {
++		dev_info(dev, "DEV: probe postponed (ufs_exynos.dev_probe=0)\n");
++		return -ENODEV;
++	}
++
+ 	if (drv_data && drv_data->vops)
+ 		vops = drv_data->vops;
+ 
+@@ -2296,6 +2327,28 @@ static const struct exynos_ufs_drv_data gs101_ufs_drvs = {
+ 	.suspend		= gs101_ufs_suspend,
+ };
+ 
++/*
++ * DEV(lynx): gs201 HCI takes the UTRD response/PRDT offsets in DWORDs like
++ * UFSHCI says; same as gs101 otherwise. Downstream: "fixed-prdt-req_list-ocs".
++ */
++static const struct exynos_ufs_drv_data gs201_ufs_drvs = {
++	.uic_attr		= &gs101_uic_attr,
++	.quirks			= UFSHCI_QUIRK_SKIP_RESET_INTR_AGGR |
++				  UFSHCI_QUIRK_BROKEN_REQ_LIST_CLR |
++				  UFSHCD_QUIRK_BROKEN_OCS_FATAL_ERROR |
++				  UFSHCI_QUIRK_SKIP_MANUAL_WB_FLUSH_CTRL |
++				  UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING,
++	.opts			= EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR |
++				  EXYNOS_UFS_OPT_UFSPR_SECURE |
++				  EXYNOS_UFS_OPT_TIMER_TICK_SELECT,
++	.iocc_mask		= UFS_GS101_SHARABLE,
++	.drv_init		= gs101_ufs_drv_init,
++	.pre_link		= gs201_ufs_pre_link,
++	.post_link		= gs101_ufs_post_link,
++	.pre_pwr_change		= gs101_ufs_pre_pwr_change,
++	.suspend		= gs101_ufs_suspend,
++};
++
+ static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
+ 	.uic_attr               = &exynos7_uic_attr,
+ 	.quirks                 = UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING,
+@@ -2312,6 +2365,8 @@ static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
+ };
+ 
+ static const struct of_device_id exynos_ufs_of_match[] = {
++	{ .compatible = "google,gs201-ufs",
++	  .data	      = &gs201_ufs_drvs },
+ 	{ .compatible = "google,gs101-ufs",
+ 	  .data	      = &gs101_ufs_drvs },
+ 	{ .compatible = "samsung,exynos7-ufs",
 diff --git a/init/main.c b/init/main.c
 index f14780345..029b8dfe3 100644
 --- a/init/main.c

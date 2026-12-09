@@ -23,7 +23,8 @@
 
 	chosen {
 		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
-		bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init";
+		/* scsi_mod.scan=manual (DEV): a broken UFS link must not block init; scan by hand */
+	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init scsi_mod.scan=manual";
 	};
 
 	/* 8 GiB LPDDR5: 0x80000000-0xffffffff and 0x880000000-0x9ffffffff */
@@ -295,4 +296,27 @@
 			};
 		};
 	};
+};
+
+/*
+ * UFS (DEV stage 3c). vcc: downstream uses a GPIO (gpp0-1) fixed regulator
+ * that ABL leaves on; not described yet, so no vcc-supply (optional in ufshcd).
+ */
+&ufs_0 {
+	/*
+	 * DEV stage 3c test: with dma-coherent the NOP OUT responses read back as
+	 * all-zero ("Invalid device management cmd response: 0"), i.e. the CPU sees
+	 * stale cache lines. Try non-coherent DMA (cache maintenance) instead.
+	 */
+	/delete-property/ dma-coherent;
+	/*
+	 * DEV stage 3c test: HS-G4 gives "samsung-ufs-phy: failed to get cdr lock",
+	 * a DL error (0x80000002) and the first SCSI command times out. Try HS-G1.
+	 */
+	limit-hs-gear = <1>;
+	status = "okay";
+};
+
+&ufs_0_phy {
+	status = "okay";
 };
