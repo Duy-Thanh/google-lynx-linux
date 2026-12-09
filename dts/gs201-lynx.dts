@@ -10,6 +10,8 @@
 
 /dts-v1/;
 
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/usb/pd.h>
 #include "gs201.dtsi"
 
 / {
@@ -222,7 +224,19 @@
 	vdd33-usb20-supply = <&reg_usb_dummy>;
 	vdda-usbdp-supply = <&reg_usb_dummy>;
 	vddh-usbdp-supply = <&reg_usb_dummy>;
+	/*
+	 * Type-C orientation switch: on detach (orientation NONE) the PHY driver
+	 * drops UTMI FORCE_VBUSVALID/BVALID, on attach it forces them again, so
+	 * the link sees unplug/replug (DEV stage 1g, like gs101 Pixel 6).
+	 */
+	orientation-switch;
 	status = "okay";
+
+	port {
+		usbdrd31_phy_orien_switch: endpoint {
+			remote-endpoint = <&usbc0_orien_sw>;
+		};
+	};
 };
 
 &usbdrd31 {
@@ -234,7 +248,16 @@
 &usbdrd31_dwc3 {
 	clocks = <&clk_usb_dwc3_ref>;
 	clock-names = "ref";
+	/*
+	 * DEV stage 1g-a: still peripheral-only. "usb-role-switch" is set only so
+	 * that dwc3_get_extcon() returns early: without it, it follows the PHY
+	 * graph port (orientation switch) to the connector and defers forever
+	 * ("failed to get extcon"). In peripheral mode dwc3 does not use the
+	 * property otherwise. OTG + real role switch (1g-b) failed with
+	 * "IRQ index 0 not found" / "failed to initialize peripheral": TODO.
+	 */
 	dr_mode = "peripheral";
+	usb-role-switch;
 	maximum-speed = "high-speed";	/* USB2 only for now: no USB3/DP PHY bring-up */
 	status = "okay";
 };
@@ -247,4 +270,42 @@
 
 &hsi2c_13 {
 	status = "okay";
+
+	/*
+	 * MAX77759 TCPC (VENDOR_ID 0x0b6a, PRODUCT_ID 0x7759 read on lynx).
+	 * DEV stage 1f/1g: sink-only, data device-only, PD disabled, no vbus-supply
+	 * (never sources VBUS). Linked to the PHY orientation switch (1g-a); no
+	 * dwc3 role switch yet (1g-b).
+	 * IRQ: gpa9-7, active low (downstream usbpd,usbpd_int).
+	 */
+	maxtcpci: usb-typec@25 {
+		compatible = "maxim,max77759-tcpci", "maxim,max33359";
+		reg = <0x25>;
+		interrupts-extended = <&gpa9 7 IRQ_TYPE_LEVEL_LOW>;
+
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			data-role = "device";
+			power-role = "sink";
+			self-powered;
+			op-sink-microwatt = <2500000>;
+			sink-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_USB_COMM)>;
+			pd-disable;
+			typec-power-opmode = "default";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					usbc0_orien_sw: endpoint {
+						remote-endpoint = <&usbdrd31_phy_orien_switch>;
+					};
+				};
+			};
+		};
+	};
 };
