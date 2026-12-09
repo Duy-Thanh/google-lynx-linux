@@ -222,8 +222,7 @@
 	vdd33-usb20-supply = <&reg_usb_dummy>;
 	vdda-usbdp-supply = <&reg_usb_dummy>;
 	vddh-usbdp-supply = <&reg_usb_dummy>;
-	/* DEV experiment: leave the PHY exactly as ABL configured it (no driver) */
-	status = "disabled";
+	status = "okay";
 };
 
 &usbdrd31 {
@@ -231,11 +230,8 @@
 	clock-names = "bus_early", "susp_clk", "link_aclk", "link_pclk";
 	status = "okay";
 };
-
+d
 &usbdrd31_dwc3 {
-    /* DEV experiment: no PHY driver, rely on ABL's PHY setup */
-	/delete-property/ phys;
-	/delete-property/ phy-names;
 	clocks = <&clk_usb_dwc3_ref>;
 	clock-names = "ref";
 	dr_mode = "peripheral";

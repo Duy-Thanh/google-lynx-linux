@@ -51,6 +51,14 @@ kmake() {
 # DEV: (re)assemble the built-in initramfs from the repo before every build
 [ "${NO_INITRAMFS:-0}" = 1 ] || "$(dirname "$0")/mk-initramfs.sh"
 
+# DEV: the repo's dts/ is the source of truth; sync it into the kernel tree
+DTSDIR="$KSRC/arch/arm64/boot/dts/exynos/google"
+for f in "$(dirname "$0")"/../dts/*.dts*; do
+	cmp -s "$f" "$DTSDIR/$(basename "$f")" || { cp -v "$f" "$DTSDIR/"; FORCE_DTB=1; }
+done
+# the built-in DTB object only .incbin's the dtb; rebuild it when the DTS changed
+[ "${FORCE_DTB:-0}" = 1 ] && rm -f "$OUT/drivers/soc/samsung/dev-lynx-dtb.o"
+
 mkdir -p "$OUT"
 [ -f "$OUT/.config" ] || kmake "$DEFCONFIG"
 # dtbs first: the DEV built-in DTB (dev-lynx-dtb.S) .incbin's gs201-lynx.dtb
