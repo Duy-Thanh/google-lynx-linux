@@ -238,3 +238,13 @@
 	maximum-speed = "high-speed";	/* USB2 only for now: no USB3/DP PHY bring-up */
 	status = "okay";
 };
+
+/* USI13 in I2C mode: bus of the MAX77759 TCPC (0x25), per downstream gs201-common-typec.dtsi */
+&usi13 {
+	samsung,mode = <USI_MODE_I2C>;
+	status = "okay";
+};
+
+&hsi2c_13 {
+	status = "okay";
+};

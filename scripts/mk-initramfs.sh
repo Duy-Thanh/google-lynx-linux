@@ -3,6 +3,7 @@
 # Layout produced in $INITRAMFS_DIR:
 #   lynx/init     <- dev/initramfs/lynx/init
 #   lynx/rd32     <- built from dev/tools/rd32.c (freestanding aarch64)
+#   lynx/i2crd    <- built from dev/tools/i2crd.c (freestanding aarch64)
 #   lynx/busybox  <- $BUSYBOX (static aarch64 busybox, not tracked in git)
 # CONFIG_INITRAMFS_SOURCE must point to $INITRAMFS_DIR.
 set -euo pipefail
@@ -25,12 +26,14 @@ cmp -s "$BUSYBOX" "$dst/busybox" || install -m 755 "$BUSYBOX" "$dst/busybox"
 cmp -s "$REPO/dev/initramfs/lynx/init" "$dst/init" || \
 	install -m 755 "$REPO/dev/initramfs/lynx/init" "$dst/init"
 
-# rd32: rebuild only when the source is newer
-if [ ! -f "$dst/rd32" ] || [ "$REPO/dev/tools/rd32.c" -nt "$dst/rd32" ]; then
-	"$CLANG" --target=aarch64-linux-gnu -O2 -static -nostdlib -ffreestanding \
-		-fno-stack-protector -fno-builtin -fuse-ld=lld -Wl,-e,_start \
-		-o "$dst/rd32" "$REPO/dev/tools/rd32.c"
-fi
+# freestanding DEV tools: rebuild only when the source is newer
+for t in rd32 i2crd; do
+	if [ ! -f "$dst/$t" ] || [ "$REPO/dev/tools/$t.c" -nt "$dst/$t" ]; then
+		"$CLANG" --target=aarch64-linux-gnu -O2 -static -nostdlib -ffreestanding \
+			-fno-stack-protector -fno-builtin -fuse-ld=lld -Wl,-e,_start \
+			-o "$dst/$t" "$REPO/dev/tools/$t.c"
+	fi
+done
 
 echo "mk-initramfs: $INITRAMFS_DIR ready:"
 ls -l "$dst"

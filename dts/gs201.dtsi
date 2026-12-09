@@ -12,6 +12,7 @@
 
 #include <dt-bindings/clock/google,gs201.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/soc/samsung,exynos-usi.h>
 
 / {
 	compatible = "google,gs201";
@@ -241,6 +242,40 @@
 				 <&cmu_top CLK_CLKCMU_PERIC1_NOC>,
 				 <&cmu_top CLK_CLKCMU_PERIC1_IP>;
 			clock-names = "oscclk", "bus", "ip";
+		};
+
+		sysreg_peric1: syscon@10c20000 {
+			compatible = "google,gs101-peric1-sysreg", "syscon";
+			reg = <0x10c20000 0x10000>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_SYSREG_PERIC1_IPCLKPORT_PCLK>;
+		};
+
+		usi13: usi@10d600c0 {
+			/* downstream: hsi2c_13, samsung,usi-phandle = sysreg_peric1 (0x10c21000) + 0x14 */
+			compatible = "google,gs101-usi", "samsung,exynos850-usi";
+			reg = <0x10d600c0 0x20>;
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			clocks = <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI13_USI_IPCLKPORT_PCLK>,
+				 <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI13_USI_IPCLKPORT_IPCLK>;
+			clock-names = "pclk", "ipclk";
+			samsung,sysreg = <&sysreg_peric1 0x1014>;
+			status = "disabled";
+
+			hsi2c_13: i2c@10d60000 {
+				compatible = "google,gs101-hsi2c",
+					     "samsung,exynosautov9-hsi2c";
+				reg = <0x10d60000 0xc0>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				clocks = <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI13_USI_IPCLKPORT_IPCLK>,
+					 <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI13_USI_IPCLKPORT_PCLK>;
+				clock-names = "hsi2c", "hsi2c_pclk";
+				interrupts = <GIC_SPI 695 IRQ_TYPE_LEVEL_HIGH 0>;
+				/* TODO: pinctrl (gpp25-0/1); DEV relies on the ABL pin setup */
+				status = "disabled";
+			};
 		};
 
 		cmu_top: clock-controller@1e080000 {
