@@ -208,8 +208,8 @@
 	};
 };
 
-&ext_26m {
-	clock-frequency = <26000000>;
+&ext_24_5m {
+	clock-frequency = <24576000>;
 };
 
 &usbdrd31_phy {

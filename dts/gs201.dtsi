@@ -10,6 +10,7 @@
  * structure follows mainline gs101.dtsi.
  */
 
+#include <dt-bindings/clock/google,gs201.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 
 / {
@@ -20,11 +21,11 @@
 	interrupt-parent = <&gic>;
 
 	/*
-	 * OSCCLK per CAL-IF FIXEDRATE is 26 MHz (gs101: 24.576 MHz).
-	 * Note: the arch timer / system counter runs at 24.576 MHz (Linux log), it is
-	 * not derived from this node.
+	 * OSCCLK: CAL-IF picks 26 MHz or 24.576 MHz from GPA1_DAT bit 6 (DEBUG_SEL).
+	 * On lynx GPA1_DAT (0x180d0024) reads 0, so 24.576 MHz, like gs101. Verified:
+	 * PLL_SHARED0 M=347 P=4 S=0 gives 2132 MHz only with 24.576 MHz.
 	 */
-	ext_26m: clock-1 {
+	ext_24_5m: clock-1 {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
 		clock-output-names = "oscclk";
@@ -228,6 +229,16 @@
 				snps,dis_u3_susphy_quirk;
 				status = "disabled";
 			};
+		};
+
+		cmu_top: clock-controller@1e080000 {
+			/* DEV stage 1: registered read-only, no consumers yet */
+			compatible = "google,gs201-cmu-top";
+			reg = <0x1e080000 0x10000>;
+			#clock-cells = <1>;
+
+			clocks = <&ext_24_5m>;
+			clock-names = "oscclk";
 		};
 	};
 

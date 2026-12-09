@@ -1,0 +1,847 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Common Clock Framework support for Google gs201 (Tensor G2).
+ *
+ * DRAFT, generated from the downstream CAL-IF tables by scripts/calif2clk.py
+ * (google-lynx-linux) and modelled on clk-gs101.c.
+ *
+ * DEV stage 1: CMU_TOP only, registered read-only: no clk_regs (so
+ * exynos_arm64_init_clocks() writes nothing) and no automatic clock gating.
+ */
+
+#include <linux/clk-provider.h>
+#include <linux/of.h>
+
+#include <dt-bindings/clock/google,gs201.h>
+
+#include "clk.h"
+#include "clk-exynos-arm64.h"
+#include "clk-pll.h"
+
+/* NOTE: Must be equal to the last clock ID increased by one */
+#define CLKS_NR_TOP	(CLK_GOUT_CLKCMU_AUR_AURCTL + 1)
+
+/* ---- CMU_TOP ----------------------------------------------------------- */
+
+/* Register Offset definitions for CMU_TOP (0x1e080000) */
+#define PLL_LOCKTIME_PLL_LF_MIF                         0x0000
+#define PLL_LOCKTIME_PLL_SHARED0                        0x0004
+#define PLL_LOCKTIME_PLL_SHARED1                        0x0008
+#define PLL_LOCKTIME_PLL_SHARED2                        0x000c
+#define PLL_LOCKTIME_PLL_SHARED3                        0x0010
+#define PLL_LOCKTIME_PLL_SPARE                          0x0014
+#define PLL_CON0_PLL_LF_MIF                             0x0100
+#define PLL_CON3_PLL_LF_MIF                             0x010c
+#define PLL_CON0_PLL_SHARED0                            0x0140
+#define PLL_CON3_PLL_SHARED0                            0x014c
+#define PLL_CON0_PLL_SHARED1                            0x0180
+#define PLL_CON3_PLL_SHARED1                            0x018c
+#define PLL_CON0_PLL_SHARED2                            0x01c0
+#define PLL_CON3_PLL_SHARED2                            0x01cc
+#define PLL_CON0_PLL_SHARED3                            0x0200
+#define PLL_CON3_PLL_SHARED3                            0x020c
+#define PLL_CON0_PLL_SPARE                              0x0240
+#define PLL_CON3_PLL_SPARE                              0x024c
+#define CLK_CON_MUX_MUX_CLKCMU_AUR_AUR                  0x1000
+#define CLK_CON_MUX_MUX_CLKCMU_AUR_AURCTL               0x1004
+#define CLK_CON_MUX_MUX_CLKCMU_AUR_NOC                  0x1008
+#define CLK_CON_MUX_MUX_CLKCMU_BO_NOC                   0x100c
+#define CLK_CON_MUX_MUX_CLKCMU_CIS_CLK0                 0x1010
+#define CLK_CON_MUX_MUX_CLKCMU_CIS_CLK1                 0x1014
+#define CLK_CON_MUX_MUX_CLKCMU_CIS_CLK2                 0x1018
+#define CLK_CON_MUX_MUX_CLKCMU_CIS_CLK3                 0x101c
+#define CLK_CON_MUX_MUX_CLKCMU_CIS_CLK4                 0x1020
+#define CLK_CON_MUX_MUX_CLKCMU_CIS_CLK5                 0x1024
+#define CLK_CON_MUX_MUX_CLKCMU_CIS_CLK6                 0x1028
+#define CLK_CON_MUX_MUX_CLKCMU_CIS_CLK7                 0x102c
+#define CLK_CON_MUX_MUX_CLKCMU_CMU_BOOST                0x1030
+#define CLK_CON_MUX_MUX_CLKCMU_CMU_BOOST_OPTION1        0x1034
+#define CLK_CON_MUX_MUX_CLKCMU_CPUCL0_DBG               0x1038
+#define CLK_CON_MUX_MUX_CLKCMU_CPUCL0_SWITCH            0x103c
+#define CLK_CON_MUX_MUX_CLKCMU_CPUCL1_SWITCH            0x1040
+#define CLK_CON_MUX_MUX_CLKCMU_CPUCL2_SWITCH            0x1044
+#define CLK_CON_MUX_MUX_CLKCMU_CSIS_NOC                 0x1048
+#define CLK_CON_MUX_MUX_CLKCMU_DISP_NOC                 0x104c
+#define CLK_CON_MUX_MUX_CLKCMU_DNS_NOC                  0x1050
+#define CLK_CON_MUX_MUX_CLKCMU_DPU_NOC                  0x1054
+#define CLK_CON_MUX_MUX_CLKCMU_EH_NOC                   0x1058
+#define CLK_CON_MUX_MUX_CLKCMU_G2D_G2D                  0x105c
+#define CLK_CON_MUX_MUX_CLKCMU_G2D_MSCL                 0x1060
+#define CLK_CON_MUX_MUX_CLKCMU_G3AA_G3AA                0x1064
+#define CLK_CON_MUX_MUX_CLKCMU_G3D_GLB                  0x1068
+#define CLK_CON_MUX_MUX_CLKCMU_G3D_NOCD                 0x106c
+#define CLK_CON_MUX_MUX_CLKCMU_G3D_SWITCH               0x1070
+#define CLK_CON_MUX_MUX_CLKCMU_GDC_GDC0                 0x1074
+#define CLK_CON_MUX_MUX_CLKCMU_GDC_GDC1                 0x1078
+#define CLK_CON_MUX_MUX_CLKCMU_GDC_SCSC                 0x107c
+#define CLK_CON_MUX_MUX_CLKCMU_HPM                      0x1080
+#define CLK_CON_MUX_MUX_CLKCMU_HSI0_DPGTC               0x1084
+#define CLK_CON_MUX_MUX_CLKCMU_HSI0_NOC                 0x1088
+#define CLK_CON_MUX_MUX_CLKCMU_HSI0_USB31DRD            0x108c
+#define CLK_CON_MUX_MUX_CLKCMU_HSI0_USBDPDBG            0x1090
+#define CLK_CON_MUX_MUX_CLKCMU_HSI1_NOC                 0x1094
+#define CLK_CON_MUX_MUX_CLKCMU_HSI1_PCIE                0x1098
+#define CLK_CON_MUX_MUX_CLKCMU_HSI2_MMC_CARD            0x109c
+#define CLK_CON_MUX_MUX_CLKCMU_HSI2_NOC                 0x10a0
+#define CLK_CON_MUX_MUX_CLKCMU_HSI2_PCIE                0x10a4
+#define CLK_CON_MUX_MUX_CLKCMU_HSI2_UFS_EMBD            0x10a8
+#define CLK_CON_MUX_MUX_CLKCMU_IPP_NOC                  0x10ac
+#define CLK_CON_MUX_MUX_CLKCMU_ITP_NOC                  0x10b0
+#define CLK_CON_MUX_MUX_CLKCMU_MCSC_ITSC                0x10b4
+#define CLK_CON_MUX_MUX_CLKCMU_MCSC_MCSC                0x10b8
+#define CLK_CON_MUX_MUX_CLKCMU_MFC_MFC                  0x10bc
+#define CLK_CON_MUX_MUX_CLKCMU_MIF_NOCP                 0x10c0
+#define CLK_CON_MUX_MUX_CLKCMU_MIF_SWITCH               0x10c4
+#define CLK_CON_MUX_MUX_CLKCMU_MISC_NOC                 0x10c8
+#define CLK_CON_MUX_MUX_CLKCMU_MISC_SSS                 0x10cc
+#define CLK_CON_MUX_MUX_CLKCMU_NOCL0_NOC                0x10d0
+#define CLK_CON_MUX_MUX_CLKCMU_NOCL1A_NOC               0x10d4
+#define CLK_CON_MUX_MUX_CLKCMU_NOCL1B_NOC               0x10d8
+#define CLK_CON_MUX_MUX_CLKCMU_NOCL2A_NOC               0x10dc
+#define CLK_CON_MUX_MUX_CLKCMU_PDP_NOC                  0x10e0
+#define CLK_CON_MUX_MUX_CLKCMU_PDP_VRA                  0x10e4
+#define CLK_CON_MUX_MUX_CLKCMU_PERIC0_IP                0x10e8
+#define CLK_CON_MUX_MUX_CLKCMU_PERIC0_NOC               0x10ec
+#define CLK_CON_MUX_MUX_CLKCMU_PERIC1_IP                0x10f0
+#define CLK_CON_MUX_MUX_CLKCMU_PERIC1_NOC               0x10f4
+#define CLK_CON_MUX_MUX_CLKCMU_TNR_NOC                  0x10f8
+#define CLK_CON_MUX_MUX_CLKCMU_TOP_BOOST_OPTION1        0x10fc
+#define CLK_CON_MUX_MUX_CLKCMU_TOP_CMUREF               0x1100
+#define CLK_CON_MUX_MUX_CLKCMU_TPU_NOC                  0x1104
+#define CLK_CON_MUX_MUX_CLKCMU_TPU_TPU                  0x1108
+#define CLK_CON_MUX_MUX_CLKCMU_TPU_TPUCTL               0x110c
+#define CLK_CON_MUX_MUX_CLKCMU_TPU_UART                 0x1110
+#define CLK_CON_MUX_MUX_CMU_CMUREF                      0x1114
+#define CLK_CON_DIV_CLKCMU_AUR_AUR                      0x1804
+#define CLK_CON_DIV_CLKCMU_AUR_AURCTL                   0x1808
+#define CLK_CON_DIV_CLKCMU_AUR_NOC                      0x180c
+#define CLK_CON_DIV_CLKCMU_BO_NOC                       0x1810
+#define CLK_CON_DIV_CLKCMU_CIS_CLK0                     0x1814
+#define CLK_CON_DIV_CLKCMU_CIS_CLK1                     0x1818
+#define CLK_CON_DIV_CLKCMU_CIS_CLK2                     0x181c
+#define CLK_CON_DIV_CLKCMU_CIS_CLK3                     0x1820
+#define CLK_CON_DIV_CLKCMU_CIS_CLK4                     0x1824
+#define CLK_CON_DIV_CLKCMU_CIS_CLK5                     0x1828
+#define CLK_CON_DIV_CLKCMU_CIS_CLK6                     0x182c
+#define CLK_CON_DIV_CLKCMU_CIS_CLK7                     0x1830
+#define CLK_CON_DIV_CLKCMU_CPUCL0_DBG                   0x1834
+#define CLK_CON_DIV_CLKCMU_CPUCL0_SWITCH                0x1838
+#define CLK_CON_DIV_CLKCMU_CPUCL1_SWITCH                0x183c
+#define CLK_CON_DIV_CLKCMU_CPUCL2_SWITCH                0x1840
+#define CLK_CON_DIV_CLKCMU_CSIS_NOC                     0x1844
+#define CLK_CON_DIV_CLKCMU_DISP_NOC                     0x1848
+#define CLK_CON_DIV_CLKCMU_DNS_NOC                      0x184c
+#define CLK_CON_DIV_CLKCMU_DPU_NOC                      0x1850
+#define CLK_CON_DIV_CLKCMU_EH_NOC                       0x1854
+#define CLK_CON_DIV_CLKCMU_G2D_G2D                      0x1858
+#define CLK_CON_DIV_CLKCMU_G2D_MSCL                     0x185c
+#define CLK_CON_DIV_CLKCMU_G3AA_G3AA                    0x1860
+#define CLK_CON_DIV_CLKCMU_G3D_GLB                      0x1864
+#define CLK_CON_DIV_CLKCMU_G3D_NOCD                     0x1868
+#define CLK_CON_DIV_CLKCMU_G3D_SWITCH                   0x186c
+#define CLK_CON_DIV_CLKCMU_GDC_GDC0                     0x1870
+#define CLK_CON_DIV_CLKCMU_GDC_GDC1                     0x1874
+#define CLK_CON_DIV_CLKCMU_GDC_SCSC                     0x1878
+#define CLK_CON_DIV_CLKCMU_HPM                          0x187c
+#define CLK_CON_DIV_CLKCMU_HSI0_DPGTC                   0x1880
+#define CLK_CON_DIV_CLKCMU_HSI0_NOC                     0x1884
+#define CLK_CON_DIV_CLKCMU_HSI0_USB31DRD                0x1888
+#define CLK_CON_DIV_CLKCMU_HSI1_NOC                     0x1890
+#define CLK_CON_DIV_CLKCMU_HSI1_PCIE                    0x1894
+#define CLK_CON_DIV_CLKCMU_HSI2_MMC_CARD                0x1898
+#define CLK_CON_DIV_CLKCMU_HSI2_NOC                     0x189c
+#define CLK_CON_DIV_CLKCMU_HSI2_PCIE                    0x18a0
+#define CLK_CON_DIV_CLKCMU_HSI2_UFS_EMBD                0x18a4
+#define CLK_CON_DIV_CLKCMU_IPP_NOC                      0x18a8
+#define CLK_CON_DIV_CLKCMU_ITP_NOC                      0x18ac
+#define CLK_CON_DIV_CLKCMU_MCSC_ITSC                    0x18b0
+#define CLK_CON_DIV_CLKCMU_MCSC_MCSC                    0x18b4
+#define CLK_CON_DIV_CLKCMU_MFC_MFC                      0x18b8
+#define CLK_CON_DIV_CLKCMU_MIF_NOCP                     0x18bc
+#define CLK_CON_DIV_CLKCMU_MISC_NOC                     0x18c0
+#define CLK_CON_DIV_CLKCMU_MISC_SSS                     0x18c4
+#define CLK_CON_DIV_CLKCMU_NOCL0_NOC                    0x18c8
+#define CLK_CON_DIV_CLKCMU_NOCL1A_NOC                   0x18cc
+#define CLK_CON_DIV_CLKCMU_NOCL1B_NOC                   0x18d0
+#define CLK_CON_DIV_CLKCMU_NOCL2A_NOC                   0x18d4
+#define CLK_CON_DIV_CLKCMU_PDP_NOC                      0x18dc
+#define CLK_CON_DIV_CLKCMU_PDP_VRA                      0x18e0
+#define CLK_CON_DIV_CLKCMU_PERIC0_IP                    0x18e4
+#define CLK_CON_DIV_CLKCMU_PERIC0_NOC                   0x18e8
+#define CLK_CON_DIV_CLKCMU_PERIC1_IP                    0x18ec
+#define CLK_CON_DIV_CLKCMU_PERIC1_NOC                   0x18f0
+#define CLK_CON_DIV_CLKCMU_TNR_NOC                      0x18f4
+#define CLK_CON_DIV_CLKCMU_TPU_NOC                      0x18f8
+#define CLK_CON_DIV_CLKCMU_TPU_TPU                      0x18fc
+#define CLK_CON_DIV_CLKCMU_TPU_TPUCTL                   0x1900
+#define CLK_CON_DIV_CLKCMU_TPU_UART                     0x1904
+#define CLK_CON_DIV_DIV_CLKCMU_CMU_BOOST                0x1920
+#define CLK_CON_DIV_DIV_CLK_CMU_CMUREF                  0x1924
+#define CLK_CON_DIV_PLL_SHARED0_DIV2                    0x1928
+#define CLK_CON_DIV_PLL_SHARED0_DIV3                    0x192c
+#define CLK_CON_DIV_PLL_SHARED0_DIV4                    0x1930
+#define CLK_CON_DIV_PLL_SHARED0_DIV5                    0x1934
+#define CLK_CON_DIV_PLL_SHARED1_DIV2                    0x1938
+#define CLK_CON_DIV_PLL_SHARED1_DIV3                    0x193c
+#define CLK_CON_DIV_PLL_SHARED1_DIV4                    0x1940
+#define CLK_CON_DIV_PLL_SHARED2_DIV2                    0x1944
+#define CLK_CON_DIV_PLL_SHARED3_DIV2                    0x1948
+#define CLK_CON_GAT_CLKCMU_CPUCL0_BOOST                 0x2000
+#define CLK_CON_GAT_CLKCMU_CPUCL1_BOOST                 0x2004
+#define CLK_CON_GAT_CLKCMU_CPUCL2_BOOST                 0x2008
+#define CLK_CON_GAT_CLKCMU_MIF_BOOST                    0x200c
+#define CLK_CON_GAT_CLKCMU_MIF_SWITCH                   0x2010
+#define CLK_CON_GAT_CLKCMU_NOCL0_BOOST                  0x2014
+#define CLK_CON_GAT_CLKCMU_NOCL1A_BOOST                 0x2018
+#define CLK_CON_GAT_CLKCMU_NOCL1B_BOOST                 0x201c
+#define CLK_CON_GAT_CLKCMU_NOCL2A_BOOST                 0x2020
+#define CLK_CON_GAT_GATE_CLKCMU_AUR_AUR                 0x2028
+#define CLK_CON_GAT_GATE_CLKCMU_AUR_AURCTL              0x202c
+#define CLK_CON_GAT_GATE_CLKCMU_AUR_NOC                 0x2030
+#define CLK_CON_GAT_GATE_CLKCMU_BO_NOC                  0x2034
+#define CLK_CON_GAT_GATE_CLKCMU_CIS_CLK0                0x2038
+#define CLK_CON_GAT_GATE_CLKCMU_CIS_CLK1                0x203c
+#define CLK_CON_GAT_GATE_CLKCMU_CIS_CLK2                0x2040
+#define CLK_CON_GAT_GATE_CLKCMU_CIS_CLK3                0x2044
+#define CLK_CON_GAT_GATE_CLKCMU_CIS_CLK4                0x2048
+#define CLK_CON_GAT_GATE_CLKCMU_CIS_CLK5                0x204c
+#define CLK_CON_GAT_GATE_CLKCMU_CIS_CLK6                0x2050
+#define CLK_CON_GAT_GATE_CLKCMU_CIS_CLK7                0x2054
+#define CLK_CON_GAT_GATE_CLKCMU_CMU_BOOST               0x2058
+#define CLK_CON_GAT_GATE_CLKCMU_CPUCL0_DBG_NOC          0x205c
+#define CLK_CON_GAT_GATE_CLKCMU_CPUCL0_SWITCH           0x2060
+#define CLK_CON_GAT_GATE_CLKCMU_CPUCL1_SWITCH           0x2064
+#define CLK_CON_GAT_GATE_CLKCMU_CPUCL2_SWITCH           0x2068
+#define CLK_CON_GAT_GATE_CLKCMU_CSIS_NOC                0x206c
+#define CLK_CON_GAT_GATE_CLKCMU_DISP_NOC                0x2070
+#define CLK_CON_GAT_GATE_CLKCMU_DNS_NOC                 0x2074
+#define CLK_CON_GAT_GATE_CLKCMU_DPU_NOC                 0x2078
+#define CLK_CON_GAT_GATE_CLKCMU_EH_NOC                  0x207c
+#define CLK_CON_GAT_GATE_CLKCMU_G2D_G2D                 0x2080
+#define CLK_CON_GAT_GATE_CLKCMU_G2D_MSCL                0x2084
+#define CLK_CON_GAT_GATE_CLKCMU_G3AA_G3AA               0x2088
+#define CLK_CON_GAT_GATE_CLKCMU_G3D_GLB                 0x208c
+#define CLK_CON_GAT_GATE_CLKCMU_G3D_NOCD                0x2090
+#define CLK_CON_GAT_GATE_CLKCMU_G3D_SWITCH              0x2094
+#define CLK_CON_GAT_GATE_CLKCMU_GDC_GDC0                0x2098
+#define CLK_CON_GAT_GATE_CLKCMU_GDC_GDC1                0x209c
+#define CLK_CON_GAT_GATE_CLKCMU_GDC_SCSC                0x20a0
+#define CLK_CON_GAT_GATE_CLKCMU_HPM                     0x20a4
+#define CLK_CON_GAT_GATE_CLKCMU_HSI0_DPGTC              0x20a8
+#define CLK_CON_GAT_GATE_CLKCMU_HSI0_NOC                0x20ac
+#define CLK_CON_GAT_GATE_CLKCMU_HSI0_USB31DRD           0x20b0
+#define CLK_CON_GAT_GATE_CLKCMU_HSI0_USBDPDBG           0x20b4
+#define CLK_CON_GAT_GATE_CLKCMU_HSI1_NOC                0x20b8
+#define CLK_CON_GAT_GATE_CLKCMU_HSI1_PCIE               0x20bc
+#define CLK_CON_GAT_GATE_CLKCMU_HSI2_MMCCARD            0x20c0
+#define CLK_CON_GAT_GATE_CLKCMU_HSI2_NOC                0x20c4
+#define CLK_CON_GAT_GATE_CLKCMU_HSI2_PCIE               0x20c8
+#define CLK_CON_GAT_GATE_CLKCMU_HSI2_UFS_EMBD           0x20cc
+#define CLK_CON_GAT_GATE_CLKCMU_IPP_NOC                 0x20d0
+#define CLK_CON_GAT_GATE_CLKCMU_ITP_NOC                 0x20d4
+#define CLK_CON_GAT_GATE_CLKCMU_MCSC_ITSC               0x20d8
+#define CLK_CON_GAT_GATE_CLKCMU_MCSC_MCSC               0x20dc
+#define CLK_CON_GAT_GATE_CLKCMU_MFC_MFC                 0x20e0
+#define CLK_CON_GAT_GATE_CLKCMU_MIF_NOCP                0x20e4
+#define CLK_CON_GAT_GATE_CLKCMU_MISC_NOC                0x20e8
+#define CLK_CON_GAT_GATE_CLKCMU_MISC_SSS                0x20ec
+#define CLK_CON_GAT_GATE_CLKCMU_NOCL0_NOC               0x20f0
+#define CLK_CON_GAT_GATE_CLKCMU_NOCL1A_NOC              0x20f4
+#define CLK_CON_GAT_GATE_CLKCMU_NOCL1B_NOC              0x20f8
+#define CLK_CON_GAT_GATE_CLKCMU_NOCL2A_NOC              0x20fc
+#define CLK_CON_GAT_GATE_CLKCMU_PDP_NOC                 0x2100
+#define CLK_CON_GAT_GATE_CLKCMU_PDP_VRA                 0x2104
+#define CLK_CON_GAT_GATE_CLKCMU_PERIC0_IP               0x2108
+#define CLK_CON_GAT_GATE_CLKCMU_PERIC0_NOC              0x210c
+#define CLK_CON_GAT_GATE_CLKCMU_PERIC1_IP               0x2110
+#define CLK_CON_GAT_GATE_CLKCMU_PERIC1_NOC              0x2114
+#define CLK_CON_GAT_GATE_CLKCMU_TNR_NOC                 0x2118
+#define CLK_CON_GAT_GATE_CLKCMU_TOP_CMUREF              0x211c
+#define CLK_CON_GAT_GATE_CLKCMU_TPU_NOC                 0x2120
+#define CLK_CON_GAT_GATE_CLKCMU_TPU_TPU                 0x2124
+#define CLK_CON_GAT_GATE_CLKCMU_TPU_TPUCTL              0x2128
+#define CLK_CON_GAT_GATE_CLKCMU_TPU_UART                0x212c
+
+
+static const struct samsung_pll_clock top_pll_clks[] __initconst = {
+	PLL(pll_0517x, CLK_FOUT_SHARED0_PLL, "fout_shared0_pll", "oscclk",
+	    PLL_LOCKTIME_PLL_SHARED0, PLL_CON3_PLL_SHARED0,
+	    NULL),
+	PLL(pll_0517x, CLK_FOUT_SHARED1_PLL, "fout_shared1_pll", "oscclk",
+	    PLL_LOCKTIME_PLL_SHARED1, PLL_CON3_PLL_SHARED1,
+	    NULL),
+	PLL(pll_0518x, CLK_FOUT_SHARED2_PLL, "fout_shared2_pll", "oscclk",
+	    PLL_LOCKTIME_PLL_SHARED2, PLL_CON3_PLL_SHARED2,
+	    NULL),
+	PLL(pll_0518x, CLK_FOUT_SHARED3_PLL, "fout_shared3_pll", "oscclk",
+	    PLL_LOCKTIME_PLL_SHARED3, PLL_CON3_PLL_SHARED3,
+	    NULL),
+	PLL(pll_0518x, CLK_FOUT_SPARE_PLL, "fout_spare_pll", "oscclk",
+	    PLL_LOCKTIME_PLL_SPARE, PLL_CON3_PLL_SPARE,
+	    NULL),
+	PLL(pll_0517x, CLK_FOUT_LF_MIF_PLL, "fout_lf_mif_pll", "oscclk",
+	    PLL_LOCKTIME_PLL_LF_MIF, PLL_CON3_PLL_LF_MIF,
+	    NULL),
+};
+
+/* List of parent clocks for Muxes in CMU_TOP */
+PNAME(mout_pll_shared0_p) = { "oscclk", "fout_shared0_pll" };
+PNAME(mout_pll_shared1_p) = { "oscclk", "fout_shared1_pll" };
+PNAME(mout_pll_shared2_p) = { "oscclk", "fout_shared2_pll" };
+PNAME(mout_pll_shared3_p) = { "oscclk", "fout_shared3_pll" };
+PNAME(mout_pll_spare_p) = { "oscclk", "fout_spare_pll" };
+PNAME(mout_pll_lf_mif_p) = { "oscclk", "fout_lf_mif_pll" };
+PNAME(mout_clkcmu_mfc_mfc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_hsi0_usb31drd_p) = { "oscclk", "pll_shared2_div2" };
+PNAME(mout_clkcmu_g2d_g2d_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_csis_noc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_cpucl0_switch_p) = { "fout_shared1_pll", "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "fout_spare_pll" };
+PNAME(mout_clkcmu_nocl0_noc_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div5", "fout_spare_pll" };
+PNAME(mout_clkcmu_mif_switch_p) = { "fout_shared0_pll", "fout_shared1_pll", "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "pll_shared0_div3", "fout_lf_mif_pll", "fout_spare_pll" };
+PNAME(mout_clkcmu_itp_noc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_g3aa_g3aa_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_mcsc_itsc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_g2d_mscl_p) = { "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_hpm_p) = { "oscclk", "pll_shared1_div3", "pll_shared0_div4", "pll_shared2_div2" };
+PNAME(mout_clkcmu_cpucl0_dbg_p) = { "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_hsi1_noc_p) = { "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_cis_clk0_p) = { "oscclk", "pll_shared0_div3", "pll_shared1_div3", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_cis_clk1_p) = { "oscclk", "pll_shared0_div3", "pll_shared1_div3", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_cis_clk2_p) = { "oscclk", "pll_shared0_div3", "pll_shared1_div3", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_cis_clk3_p) = { "oscclk", "pll_shared0_div3", "pll_shared1_div3", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_bo_noc_p) = { "fout_shared2_pll", "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_hsi2_ufs_embd_p) = { "oscclk", "pll_shared0_div4", "pll_shared2_div2", "fout_spare_pll" };
+PNAME(mout_cmu_cmuref_p) = { "mout_clkcmu_top_boost_option1", "dout_clk_cmu_cmuref" };
+PNAME(mout_clkcmu_peric0_noc_p) = { "pll_shared0_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll" };
+PNAME(mout_clkcmu_peric1_noc_p) = { "pll_shared0_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll" };
+PNAME(mout_clkcmu_misc_noc_p) = { "pll_shared0_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll" };
+PNAME(mout_clkcmu_hsi0_dpgtc_p) = { "oscclk", "pll_shared0_div4", "pll_shared2_div2", "fout_spare_pll" };
+PNAME(mout_clkcmu_hsi2_pcie_p) = { "oscclk", "pll_shared2_div2" };
+PNAME(mout_clkcmu_hsi2_noc_p) = { "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_mif_nocp_p) = { "pll_shared0_div4", "pll_shared1_div4", "pll_shared0_div5", "fout_spare_pll" };
+PNAME(mout_clkcmu_peric0_ip_p) = { "pll_shared0_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll" };
+PNAME(mout_clkcmu_peric1_ip_p) = { "pll_shared0_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll" };
+PNAME(mout_clkcmu_tpu_noc_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div4", "fout_spare_pll" };
+PNAME(mout_clkcmu_hsi0_usbdpdbg_p) = { "oscclk", "pll_shared2_div2" };
+PNAME(mout_clkcmu_pdp_vra_p) = { "fout_shared2_pll", "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_dpu_noc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_cpucl1_switch_p) = { "fout_shared1_pll", "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "fout_spare_pll" };
+PNAME(mout_clkcmu_hsi1_pcie_p) = { "oscclk", "pll_shared2_div2" };
+PNAME(mout_clkcmu_hsi0_noc_p) = { "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_top_cmuref_p) = { "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "pll_shared3_div2" };
+PNAME(mout_clkcmu_ipp_noc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_cis_clk4_p) = { "oscclk", "pll_shared0_div3", "pll_shared1_div3", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_cmu_boost_p) = { "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "pll_shared3_div2" };
+PNAME(mout_clkcmu_tnr_noc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_nocl2a_noc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_nocl1a_noc_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div5", "fout_spare_pll" };
+PNAME(mout_clkcmu_nocl1b_noc_p) = { "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_cis_clk5_p) = { "oscclk", "pll_shared0_div3", "pll_shared1_div3", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_cis_clk6_p) = { "oscclk", "pll_shared0_div3", "pll_shared1_div3", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_dns_noc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_gdc_gdc0_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_gdc_gdc1_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_mcsc_mcsc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_tpu_tpu_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div4", "fout_spare_pll" };
+PNAME(mout_clkcmu_hsi2_mmc_card_p) = { "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div4", "fout_spare_pll" };
+PNAME(mout_clkcmu_cis_clk7_p) = { "oscclk", "pll_shared0_div3", "pll_shared1_div3", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll", "oscclk", "oscclk" };
+PNAME(mout_clkcmu_g3d_glb_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div4", "fout_spare_pll" };
+PNAME(mout_clkcmu_cpucl2_switch_p) = { "fout_shared1_pll", "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "fout_spare_pll" };
+PNAME(mout_clkcmu_gdc_scsc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_misc_sss_p) = { "pll_shared0_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll" };
+PNAME(mout_clkcmu_disp_noc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_eh_noc_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div5", "fout_spare_pll" };
+PNAME(mout_clkcmu_cmu_boost_option1_p) = { "dout_clkcmu_cmu_boost", "clk_cmu_boost_option1" };
+PNAME(mout_clkcmu_top_boost_option1_p) = { "oscclk", "clk_cmu_boost_option1" };
+PNAME(mout_clkcmu_pdp_noc_p) = { "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll", "oscclk" };
+PNAME(mout_clkcmu_tpu_uart_p) = { "pll_shared0_div4", "pll_shared2_div2", "pll_shared3_div2", "fout_spare_pll" };
+PNAME(mout_clkcmu_tpu_tpuctl_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div4", "fout_spare_pll" };
+PNAME(mout_clkcmu_g3d_switch_p) = { "fout_shared2_pll", "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "fout_spare_pll", "fout_spare_pll" };
+PNAME(mout_clkcmu_g3d_nocd_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div4", "fout_spare_pll" };
+PNAME(mout_clkcmu_aur_aur_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div4", "fout_spare_pll" };
+PNAME(mout_clkcmu_aur_noc_p) = { "pll_shared0_div2", "pll_shared1_div2", "fout_shared2_pll", "fout_shared3_pll", "pll_shared0_div3", "pll_shared1_div3", "pll_shared0_div5", "fout_spare_pll" };
+PNAME(mout_clkcmu_aur_aurctl_p) = { "fout_shared2_pll", "pll_shared0_div3", "fout_shared3_pll", "pll_shared1_div3", "pll_shared0_div4", "pll_shared1_div4", "pll_shared2_div2", "fout_spare_pll" };
+
+static const struct samsung_mux_clock top_mux_clks[] __initconst = {
+	MUX(CLK_MOUT_PLL_SHARED0, "mout_pll_shared0", mout_pll_shared0_p,
+	    PLL_CON0_PLL_SHARED0, 4, 1),
+	MUX(CLK_MOUT_PLL_SHARED1, "mout_pll_shared1", mout_pll_shared1_p,
+	    PLL_CON0_PLL_SHARED1, 4, 1),
+	MUX(CLK_MOUT_PLL_SHARED2, "mout_pll_shared2", mout_pll_shared2_p,
+	    PLL_CON0_PLL_SHARED2, 4, 1),
+	MUX(CLK_MOUT_PLL_SHARED3, "mout_pll_shared3", mout_pll_shared3_p,
+	    PLL_CON0_PLL_SHARED3, 4, 1),
+	MUX(CLK_MOUT_PLL_SPARE, "mout_pll_spare", mout_pll_spare_p,
+	    PLL_CON0_PLL_SPARE, 4, 1),
+	MUX(CLK_MOUT_PLL_LF_MIF, "mout_pll_lf_mif", mout_pll_lf_mif_p,
+	    PLL_CON0_PLL_LF_MIF, 4, 1),
+	MUX(CLK_MOUT_CLKCMU_MFC_MFC, "mout_clkcmu_mfc_mfc", mout_clkcmu_mfc_mfc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_MFC_MFC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_HSI0_USB31DRD, "mout_clkcmu_hsi0_usb31drd", mout_clkcmu_hsi0_usb31drd_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI0_USB31DRD, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_G2D_G2D, "mout_clkcmu_g2d_g2d", mout_clkcmu_g2d_g2d_p,
+	    CLK_CON_MUX_MUX_CLKCMU_G2D_G2D, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CSIS_NOC, "mout_clkcmu_csis_noc", mout_clkcmu_csis_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CSIS_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CPUCL0_SWITCH, "mout_clkcmu_cpucl0_switch", mout_clkcmu_cpucl0_switch_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CPUCL0_SWITCH, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_NOCL0_NOC, "mout_clkcmu_nocl0_noc", mout_clkcmu_nocl0_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_NOCL0_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_MIF_SWITCH, "mout_clkcmu_mif_switch", mout_clkcmu_mif_switch_p,
+	    CLK_CON_MUX_MUX_CLKCMU_MIF_SWITCH, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_ITP_NOC, "mout_clkcmu_itp_noc", mout_clkcmu_itp_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_ITP_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_G3AA_G3AA, "mout_clkcmu_g3aa_g3aa", mout_clkcmu_g3aa_g3aa_p,
+	    CLK_CON_MUX_MUX_CLKCMU_G3AA_G3AA, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_MCSC_ITSC, "mout_clkcmu_mcsc_itsc", mout_clkcmu_mcsc_itsc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_MCSC_ITSC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_G2D_MSCL, "mout_clkcmu_g2d_mscl", mout_clkcmu_g2d_mscl_p,
+	    CLK_CON_MUX_MUX_CLKCMU_G2D_MSCL, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_HPM, "mout_clkcmu_hpm", mout_clkcmu_hpm_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HPM, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_CPUCL0_DBG, "mout_clkcmu_cpucl0_dbg", mout_clkcmu_cpucl0_dbg_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CPUCL0_DBG, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_HSI1_NOC, "mout_clkcmu_hsi1_noc", mout_clkcmu_hsi1_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI1_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CIS_CLK0, "mout_clkcmu_cis_clk0", mout_clkcmu_cis_clk0_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK0, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CIS_CLK1, "mout_clkcmu_cis_clk1", mout_clkcmu_cis_clk1_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK1, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CIS_CLK2, "mout_clkcmu_cis_clk2", mout_clkcmu_cis_clk2_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK2, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CIS_CLK3, "mout_clkcmu_cis_clk3", mout_clkcmu_cis_clk3_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK3, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_BO_NOC, "mout_clkcmu_bo_noc", mout_clkcmu_bo_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_BO_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_HSI2_UFS_EMBD, "mout_clkcmu_hsi2_ufs_embd", mout_clkcmu_hsi2_ufs_embd_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI2_UFS_EMBD, 0, 2),
+	MUX(CLK_MOUT_CMU_CMUREF, "mout_cmu_cmuref", mout_cmu_cmuref_p,
+	    CLK_CON_MUX_MUX_CMU_CMUREF, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_PERIC0_NOC, "mout_clkcmu_peric0_noc", mout_clkcmu_peric0_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_PERIC0_NOC, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_PERIC1_NOC, "mout_clkcmu_peric1_noc", mout_clkcmu_peric1_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_PERIC1_NOC, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_MISC_NOC, "mout_clkcmu_misc_noc", mout_clkcmu_misc_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_MISC_NOC, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_HSI0_DPGTC, "mout_clkcmu_hsi0_dpgtc", mout_clkcmu_hsi0_dpgtc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI0_DPGTC, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_HSI2_PCIE, "mout_clkcmu_hsi2_pcie", mout_clkcmu_hsi2_pcie_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI2_PCIE, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_HSI2_NOC, "mout_clkcmu_hsi2_noc", mout_clkcmu_hsi2_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI2_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_MIF_NOCP, "mout_clkcmu_mif_nocp", mout_clkcmu_mif_nocp_p,
+	    CLK_CON_MUX_MUX_CLKCMU_MIF_NOCP, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_PERIC0_IP, "mout_clkcmu_peric0_ip", mout_clkcmu_peric0_ip_p,
+	    CLK_CON_MUX_MUX_CLKCMU_PERIC0_IP, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_PERIC1_IP, "mout_clkcmu_peric1_ip", mout_clkcmu_peric1_ip_p,
+	    CLK_CON_MUX_MUX_CLKCMU_PERIC1_IP, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_TPU_NOC, "mout_clkcmu_tpu_noc", mout_clkcmu_tpu_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_TPU_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_HSI0_USBDPDBG, "mout_clkcmu_hsi0_usbdpdbg", mout_clkcmu_hsi0_usbdpdbg_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI0_USBDPDBG, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_PDP_VRA, "mout_clkcmu_pdp_vra", mout_clkcmu_pdp_vra_p,
+	    CLK_CON_MUX_MUX_CLKCMU_PDP_VRA, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_DPU_NOC, "mout_clkcmu_dpu_noc", mout_clkcmu_dpu_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_DPU_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CPUCL1_SWITCH, "mout_clkcmu_cpucl1_switch", mout_clkcmu_cpucl1_switch_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CPUCL1_SWITCH, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_HSI1_PCIE, "mout_clkcmu_hsi1_pcie", mout_clkcmu_hsi1_pcie_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI1_PCIE, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_HSI0_NOC, "mout_clkcmu_hsi0_noc", mout_clkcmu_hsi0_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI0_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_TOP_CMUREF, "mout_clkcmu_top_cmuref", mout_clkcmu_top_cmuref_p,
+	    CLK_CON_MUX_MUX_CLKCMU_TOP_CMUREF, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_IPP_NOC, "mout_clkcmu_ipp_noc", mout_clkcmu_ipp_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_IPP_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CIS_CLK4, "mout_clkcmu_cis_clk4", mout_clkcmu_cis_clk4_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK4, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CMU_BOOST, "mout_clkcmu_cmu_boost", mout_clkcmu_cmu_boost_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CMU_BOOST, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_TNR_NOC, "mout_clkcmu_tnr_noc", mout_clkcmu_tnr_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_TNR_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_NOCL2A_NOC, "mout_clkcmu_nocl2a_noc", mout_clkcmu_nocl2a_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_NOCL2A_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_NOCL1A_NOC, "mout_clkcmu_nocl1a_noc", mout_clkcmu_nocl1a_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_NOCL1A_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_NOCL1B_NOC, "mout_clkcmu_nocl1b_noc", mout_clkcmu_nocl1b_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_NOCL1B_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CIS_CLK5, "mout_clkcmu_cis_clk5", mout_clkcmu_cis_clk5_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK5, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CIS_CLK6, "mout_clkcmu_cis_clk6", mout_clkcmu_cis_clk6_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK6, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_DNS_NOC, "mout_clkcmu_dns_noc", mout_clkcmu_dns_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_DNS_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_GDC_GDC0, "mout_clkcmu_gdc_gdc0", mout_clkcmu_gdc_gdc0_p,
+	    CLK_CON_MUX_MUX_CLKCMU_GDC_GDC0, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_GDC_GDC1, "mout_clkcmu_gdc_gdc1", mout_clkcmu_gdc_gdc1_p,
+	    CLK_CON_MUX_MUX_CLKCMU_GDC_GDC1, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_MCSC_MCSC, "mout_clkcmu_mcsc_mcsc", mout_clkcmu_mcsc_mcsc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_MCSC_MCSC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_TPU_TPU, "mout_clkcmu_tpu_tpu", mout_clkcmu_tpu_tpu_p,
+	    CLK_CON_MUX_MUX_CLKCMU_TPU_TPU, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_HSI2_MMC_CARD, "mout_clkcmu_hsi2_mmc_card", mout_clkcmu_hsi2_mmc_card_p,
+	    CLK_CON_MUX_MUX_CLKCMU_HSI2_MMC_CARD, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_CIS_CLK7, "mout_clkcmu_cis_clk7", mout_clkcmu_cis_clk7_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK7, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_G3D_GLB, "mout_clkcmu_g3d_glb", mout_clkcmu_g3d_glb_p,
+	    CLK_CON_MUX_MUX_CLKCMU_G3D_GLB, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CPUCL2_SWITCH, "mout_clkcmu_cpucl2_switch", mout_clkcmu_cpucl2_switch_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CPUCL2_SWITCH, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_GDC_SCSC, "mout_clkcmu_gdc_scsc", mout_clkcmu_gdc_scsc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_GDC_SCSC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_MISC_SSS, "mout_clkcmu_misc_sss", mout_clkcmu_misc_sss_p,
+	    CLK_CON_MUX_MUX_CLKCMU_MISC_SSS, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_DISP_NOC, "mout_clkcmu_disp_noc", mout_clkcmu_disp_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_DISP_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_EH_NOC, "mout_clkcmu_eh_noc", mout_clkcmu_eh_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_EH_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_CMU_BOOST_OPTION1, "mout_clkcmu_cmu_boost_option1", mout_clkcmu_cmu_boost_option1_p,
+	    CLK_CON_MUX_MUX_CLKCMU_CMU_BOOST_OPTION1, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_TOP_BOOST_OPTION1, "mout_clkcmu_top_boost_option1", mout_clkcmu_top_boost_option1_p,
+	    CLK_CON_MUX_MUX_CLKCMU_TOP_BOOST_OPTION1, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_PDP_NOC, "mout_clkcmu_pdp_noc", mout_clkcmu_pdp_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_PDP_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_TPU_UART, "mout_clkcmu_tpu_uart", mout_clkcmu_tpu_uart_p,
+	    CLK_CON_MUX_MUX_CLKCMU_TPU_UART, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_TPU_TPUCTL, "mout_clkcmu_tpu_tpuctl", mout_clkcmu_tpu_tpuctl_p,
+	    CLK_CON_MUX_MUX_CLKCMU_TPU_TPUCTL, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_G3D_SWITCH, "mout_clkcmu_g3d_switch", mout_clkcmu_g3d_switch_p,
+	    CLK_CON_MUX_MUX_CLKCMU_G3D_SWITCH, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_G3D_NOCD, "mout_clkcmu_g3d_nocd", mout_clkcmu_g3d_nocd_p,
+	    CLK_CON_MUX_MUX_CLKCMU_G3D_NOCD, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_AUR_AUR, "mout_clkcmu_aur_aur", mout_clkcmu_aur_aur_p,
+	    CLK_CON_MUX_MUX_CLKCMU_AUR_AUR, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_AUR_NOC, "mout_clkcmu_aur_noc", mout_clkcmu_aur_noc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_AUR_NOC, 0, 3),
+	MUX(CLK_MOUT_CLKCMU_AUR_AURCTL, "mout_clkcmu_aur_aurctl", mout_clkcmu_aur_aurctl_p,
+	    CLK_CON_MUX_MUX_CLKCMU_AUR_AURCTL, 0, 3),
+};
+
+static const struct samsung_div_clock top_div_clks[] __initconst = {
+	DIV(CLK_CLKCMU_G3D_SWITCH, "clkcmu_g3d_switch", "gout_clkcmu_g3d_switch",
+	    CLK_CON_DIV_CLKCMU_G3D_SWITCH, 0, 3),
+	DIV(CLK_CLKCMU_PERIC0_NOC, "clkcmu_peric0_noc", "gout_clkcmu_peric0_noc",
+	    CLK_CON_DIV_CLKCMU_PERIC0_NOC, 0, 4),
+	DIV(CLK_CLKCMU_MISC_NOC, "clkcmu_misc_noc", "gout_clkcmu_misc_noc",
+	    CLK_CON_DIV_CLKCMU_MISC_NOC, 0, 4),
+	DIV(CLK_CLKCMU_HSI1_NOC, "clkcmu_hsi1_noc", "gout_clkcmu_hsi1_noc",
+	    CLK_CON_DIV_CLKCMU_HSI1_NOC, 0, 4),
+	DIV(CLK_CLKCMU_DPU_NOC, "clkcmu_dpu_noc", "gout_clkcmu_dpu_noc",
+	    CLK_CON_DIV_CLKCMU_DPU_NOC, 0, 4),
+	DIV(CLK_CLKCMU_MFC_MFC, "clkcmu_mfc_mfc", "gout_clkcmu_mfc_mfc",
+	    CLK_CON_DIV_CLKCMU_MFC_MFC, 0, 4),
+	DIV(CLK_CLKCMU_G2D_G2D, "clkcmu_g2d_g2d", "gout_clkcmu_g2d_g2d",
+	    CLK_CON_DIV_CLKCMU_G2D_G2D, 0, 4),
+	DIV(CLK_CLKCMU_HSI0_USB31DRD, "clkcmu_hsi0_usb31drd", "gout_clkcmu_hsi0_usb31drd",
+	    CLK_CON_DIV_CLKCMU_HSI0_USB31DRD, 0, 5),
+	DIV(CLK_CLKCMU_CSIS_NOC, "clkcmu_csis_noc", "gout_clkcmu_csis_noc",
+	    CLK_CON_DIV_CLKCMU_CSIS_NOC, 0, 4),
+	DIV(CLK_CLKCMU_PERIC1_NOC, "clkcmu_peric1_noc", "gout_clkcmu_peric1_noc",
+	    CLK_CON_DIV_CLKCMU_PERIC1_NOC, 0, 4),
+	DIV(CLK_CLKCMU_CPUCL0_SWITCH, "clkcmu_cpucl0_switch", "gout_clkcmu_cpucl0_switch",
+	    CLK_CON_DIV_CLKCMU_CPUCL0_SWITCH, 0, 3),
+	DIV(CLK_CLKCMU_NOCL0_NOC, "clkcmu_nocl0_noc", "gout_clkcmu_nocl0_noc",
+	    CLK_CON_DIV_CLKCMU_NOCL0_NOC, 0, 4),
+	DIV(CLK_CLKCMU_ITP_NOC, "clkcmu_itp_noc", "gout_clkcmu_itp_noc",
+	    CLK_CON_DIV_CLKCMU_ITP_NOC, 0, 4),
+	DIV(CLK_CLKCMU_G3AA_G3AA, "clkcmu_g3aa_g3aa", "gout_clkcmu_g3aa_g3aa",
+	    CLK_CON_DIV_CLKCMU_G3AA_G3AA, 0, 4),
+	DIV(CLK_CLKCMU_MCSC_ITSC, "clkcmu_mcsc_itsc", "gout_clkcmu_mcsc_itsc",
+	    CLK_CON_DIV_CLKCMU_MCSC_ITSC, 0, 4),
+	DIV(CLK_CLKCMU_G2D_MSCL, "clkcmu_g2d_mscl", "gout_clkcmu_g2d_mscl",
+	    CLK_CON_DIV_CLKCMU_G2D_MSCL, 0, 4),
+	DIV(CLK_CLKCMU_HPM, "clkcmu_hpm", "gout_clkcmu_hpm",
+	    CLK_CON_DIV_CLKCMU_HPM, 0, 2),
+	DIV(CLK_CLKCMU_HSI2_PCIE, "clkcmu_hsi2_pcie", "gout_clkcmu_hsi2_pcie",
+	    CLK_CON_DIV_CLKCMU_HSI2_PCIE, 0, 3),
+	DIV(CLK_CLKCMU_CPUCL0_DBG, "clkcmu_cpucl0_dbg", "gout_clkcmu_cpucl0_dbg_noc",
+	    CLK_CON_DIV_CLKCMU_CPUCL0_DBG, 0, 4),
+	DIV(CLK_CLKCMU_CIS_CLK0, "clkcmu_cis_clk0", "gout_clkcmu_cis_clk0",
+	    CLK_CON_DIV_CLKCMU_CIS_CLK0, 0, 5),
+	DIV(CLK_CLKCMU_CIS_CLK1, "clkcmu_cis_clk1", "gout_clkcmu_cis_clk1",
+	    CLK_CON_DIV_CLKCMU_CIS_CLK1, 0, 5),
+	DIV(CLK_CLKCMU_CIS_CLK2, "clkcmu_cis_clk2", "gout_clkcmu_cis_clk2",
+	    CLK_CON_DIV_CLKCMU_CIS_CLK2, 0, 5),
+	DIV(CLK_CLKCMU_CIS_CLK3, "clkcmu_cis_clk3", "gout_clkcmu_cis_clk3",
+	    CLK_CON_DIV_CLKCMU_CIS_CLK3, 0, 5),
+	DIV(CLK_CLKCMU_BO_NOC, "clkcmu_bo_noc", "gout_clkcmu_bo_noc",
+	    CLK_CON_DIV_CLKCMU_BO_NOC, 0, 4),
+	DIV(CLK_CLKCMU_HSI2_UFS_EMBD, "clkcmu_hsi2_ufs_embd", "gout_clkcmu_hsi2_ufs_embd",
+	    CLK_CON_DIV_CLKCMU_HSI2_UFS_EMBD, 0, 4),
+	DIV(CLK_CLKCMU_HSI0_DPGTC, "clkcmu_hsi0_dpgtc", "gout_clkcmu_hsi0_dpgtc",
+	    CLK_CON_DIV_CLKCMU_HSI0_DPGTC, 0, 4),
+	DIV(CLK_DOUT_CLK_CMU_CMUREF, "dout_clk_cmu_cmuref", "gout_clkcmu_top_cmuref",
+	    CLK_CON_DIV_DIV_CLK_CMU_CMUREF, 0, 2),
+	DIV(CLK_CLKCMU_MIF_NOCP, "clkcmu_mif_nocp", "gout_clkcmu_mif_nocp",
+	    CLK_CON_DIV_CLKCMU_MIF_NOCP, 0, 4),
+	DIV(CLK_CLKCMU_PERIC0_IP, "clkcmu_peric0_ip", "gout_clkcmu_peric0_ip",
+	    CLK_CON_DIV_CLKCMU_PERIC0_IP, 0, 4),
+	DIV(CLK_CLKCMU_PERIC1_IP, "clkcmu_peric1_ip", "gout_clkcmu_peric1_ip",
+	    CLK_CON_DIV_CLKCMU_PERIC1_IP, 0, 4),
+	DIV(CLK_CLKCMU_TPU_NOC, "clkcmu_tpu_noc", "gout_clkcmu_tpu_noc",
+	    CLK_CON_DIV_CLKCMU_TPU_NOC, 0, 4),
+	DIV(CLK_CLKCMU_PDP_VRA, "clkcmu_pdp_vra", "gout_clkcmu_pdp_vra",
+	    CLK_CON_DIV_CLKCMU_PDP_VRA, 0, 4),
+	DIV(CLK_CLKCMU_CPUCL1_SWITCH, "clkcmu_cpucl1_switch", "gout_clkcmu_cpucl1_switch",
+	    CLK_CON_DIV_CLKCMU_CPUCL1_SWITCH, 0, 3),
+	DIV(CLK_CLKCMU_HSI1_PCIE, "clkcmu_hsi1_pcie", "gout_clkcmu_hsi1_pcie",
+	    CLK_CON_DIV_CLKCMU_HSI1_PCIE, 0, 3),
+	DIV(CLK_CLKCMU_HSI0_NOC, "clkcmu_hsi0_noc", "gout_clkcmu_hsi0_noc",
+	    CLK_CON_DIV_CLKCMU_HSI0_NOC, 0, 4),
+	DIV(CLK_CLKCMU_IPP_NOC, "clkcmu_ipp_noc", "gout_clkcmu_ipp_noc",
+	    CLK_CON_DIV_CLKCMU_IPP_NOC, 0, 4),
+	DIV(CLK_CLKCMU_CIS_CLK4, "clkcmu_cis_clk4", "gout_clkcmu_cis_clk4",
+	    CLK_CON_DIV_CLKCMU_CIS_CLK4, 0, 5),
+	DIV(CLK_DOUT_CLKCMU_CMU_BOOST, "dout_clkcmu_cmu_boost", "gout_clkcmu_cmu_boost",
+	    CLK_CON_DIV_DIV_CLKCMU_CMU_BOOST, 0, 2),
+	DIV(CLK_CLKCMU_TNR_NOC, "clkcmu_tnr_noc", "gout_clkcmu_tnr_noc",
+	    CLK_CON_DIV_CLKCMU_TNR_NOC, 0, 4),
+	DIV(CLK_CLKCMU_NOCL2A_NOC, "clkcmu_nocl2a_noc", "gout_clkcmu_nocl2a_noc",
+	    CLK_CON_DIV_CLKCMU_NOCL2A_NOC, 0, 4),
+	DIV(CLK_CLKCMU_NOCL1A_NOC, "clkcmu_nocl1a_noc", "gout_clkcmu_nocl1a_noc",
+	    CLK_CON_DIV_CLKCMU_NOCL1A_NOC, 0, 4),
+	DIV(CLK_CLKCMU_NOCL1B_NOC, "clkcmu_nocl1b_noc", "gout_clkcmu_nocl1b_noc",
+	    CLK_CON_DIV_CLKCMU_NOCL1B_NOC, 0, 4),
+	DIV(CLK_CLKCMU_CIS_CLK5, "clkcmu_cis_clk5", "gout_clkcmu_cis_clk5",
+	    CLK_CON_DIV_CLKCMU_CIS_CLK5, 0, 5),
+	DIV(CLK_CLKCMU_CIS_CLK6, "clkcmu_cis_clk6", "gout_clkcmu_cis_clk6",
+	    CLK_CON_DIV_CLKCMU_CIS_CLK6, 0, 5),
+	DIV(CLK_CLKCMU_CIS_CLK7, "clkcmu_cis_clk7", "gout_clkcmu_cis_clk7",
+	    CLK_CON_DIV_CLKCMU_CIS_CLK7, 0, 5),
+	DIV(CLK_CLKCMU_DNS_NOC, "clkcmu_dns_noc", "gout_clkcmu_dns_noc",
+	    CLK_CON_DIV_CLKCMU_DNS_NOC, 0, 4),
+	DIV(CLK_CLKCMU_GDC_GDC0, "clkcmu_gdc_gdc0", "gout_clkcmu_gdc_gdc0",
+	    CLK_CON_DIV_CLKCMU_GDC_GDC0, 0, 4),
+	DIV(CLK_CLKCMU_GDC_GDC1, "clkcmu_gdc_gdc1", "gout_clkcmu_gdc_gdc1",
+	    CLK_CON_DIV_CLKCMU_GDC_GDC1, 0, 4),
+	DIV(CLK_CLKCMU_MCSC_MCSC, "clkcmu_mcsc_mcsc", "gout_clkcmu_mcsc_mcsc",
+	    CLK_CON_DIV_CLKCMU_MCSC_MCSC, 0, 4),
+	DIV(CLK_CLKCMU_TPU_TPU, "clkcmu_tpu_tpu", "gout_clkcmu_tpu_tpu",
+	    CLK_CON_DIV_CLKCMU_TPU_TPU, 0, 4),
+	DIV(CLK_CLKCMU_HSI2_NOC, "clkcmu_hsi2_noc", "gout_clkcmu_hsi2_noc",
+	    CLK_CON_DIV_CLKCMU_HSI2_NOC, 0, 4),
+	DIV(CLK_CLKCMU_HSI2_MMC_CARD, "clkcmu_hsi2_mmc_card", "gout_clkcmu_hsi2_mmccard",
+	    CLK_CON_DIV_CLKCMU_HSI2_MMC_CARD, 0, 9),
+	DIV(CLK_CLKCMU_G3D_GLB, "clkcmu_g3d_glb", "gout_clkcmu_g3d_glb",
+	    CLK_CON_DIV_CLKCMU_G3D_GLB, 0, 4),
+	DIV(CLK_CLKCMU_CPUCL2_SWITCH, "clkcmu_cpucl2_switch", "gout_clkcmu_cpucl2_switch",
+	    CLK_CON_DIV_CLKCMU_CPUCL2_SWITCH, 0, 3),
+	DIV(CLK_CLKCMU_GDC_SCSC, "clkcmu_gdc_scsc", "gout_clkcmu_gdc_scsc",
+	    CLK_CON_DIV_CLKCMU_GDC_SCSC, 0, 4),
+	DIV(CLK_CLKCMU_MISC_SSS, "clkcmu_misc_sss", "gout_clkcmu_misc_sss",
+	    CLK_CON_DIV_CLKCMU_MISC_SSS, 0, 4),
+	DIV(CLK_CLKCMU_DISP_NOC, "clkcmu_disp_noc", "gout_clkcmu_disp_noc",
+	    CLK_CON_DIV_CLKCMU_DISP_NOC, 0, 4),
+	DIV(CLK_CLKCMU_EH_NOC, "clkcmu_eh_noc", "gout_clkcmu_eh_noc",
+	    CLK_CON_DIV_CLKCMU_EH_NOC, 0, 4),
+	DIV(CLK_CLKCMU_PDP_NOC, "clkcmu_pdp_noc", "gout_clkcmu_pdp_noc",
+	    CLK_CON_DIV_CLKCMU_PDP_NOC, 0, 4),
+	DIV(CLK_CLKCMU_TPU_UART, "clkcmu_tpu_uart", "gout_clkcmu_tpu_uart",
+	    CLK_CON_DIV_CLKCMU_TPU_UART, 0, 4),
+	DIV(CLK_CLKCMU_TPU_TPUCTL, "clkcmu_tpu_tpuctl", "gout_clkcmu_tpu_tpuctl",
+	    CLK_CON_DIV_CLKCMU_TPU_TPUCTL, 0, 4),
+	DIV(CLK_PLL_SHARED0_DIV5, "pll_shared0_div5", "fout_shared0_pll",
+	    CLK_CON_DIV_PLL_SHARED0_DIV5, 0, 3),
+	DIV(CLK_CLKCMU_G3D_NOCD, "clkcmu_g3d_nocd", "gout_clkcmu_g3d_nocd",
+	    CLK_CON_DIV_CLKCMU_G3D_NOCD, 0, 4),
+	DIV(CLK_CLKCMU_AUR_AUR, "clkcmu_aur_aur", "gout_clkcmu_aur_aur",
+	    CLK_CON_DIV_CLKCMU_AUR_AUR, 0, 4),
+	DIV(CLK_CLKCMU_AUR_NOC, "clkcmu_aur_noc", "gout_clkcmu_aur_noc",
+	    CLK_CON_DIV_CLKCMU_AUR_NOC, 0, 4),
+	DIV(CLK_CLKCMU_AUR_AURCTL, "clkcmu_aur_aurctl", "gout_clkcmu_aur_aurctl",
+	    CLK_CON_DIV_CLKCMU_AUR_AURCTL, 0, 4),
+	DIV(CLK_PLL_SHARED0_DIV2, "pll_shared0_div2", "fout_shared0_pll",
+	    CLK_CON_DIV_PLL_SHARED0_DIV2, 0, 1),
+	DIV(CLK_PLL_SHARED0_DIV4, "pll_shared0_div4", "pll_shared0_div2",
+	    CLK_CON_DIV_PLL_SHARED0_DIV4, 0, 1),
+	DIV(CLK_PLL_SHARED0_DIV3, "pll_shared0_div3", "fout_shared0_pll",
+	    CLK_CON_DIV_PLL_SHARED0_DIV3, 0, 2),
+	DIV(CLK_PLL_SHARED1_DIV2, "pll_shared1_div2", "fout_shared1_pll",
+	    CLK_CON_DIV_PLL_SHARED1_DIV2, 0, 1),
+	DIV(CLK_PLL_SHARED1_DIV4, "pll_shared1_div4", "pll_shared1_div2",
+	    CLK_CON_DIV_PLL_SHARED1_DIV4, 0, 1),
+	DIV(CLK_PLL_SHARED1_DIV3, "pll_shared1_div3", "fout_shared1_pll",
+	    CLK_CON_DIV_PLL_SHARED1_DIV3, 0, 2),
+	DIV(CLK_PLL_SHARED2_DIV2, "pll_shared2_div2", "fout_shared2_pll",
+	    CLK_CON_DIV_PLL_SHARED2_DIV2, 0, 1),
+	DIV(CLK_PLL_SHARED3_DIV2, "pll_shared3_div2", "fout_shared3_pll",
+	    CLK_CON_DIV_PLL_SHARED3_DIV2, 0, 1),
+};
+
+static const struct samsung_gate_clock top_gate_clks[] __initconst = {
+	GATE(CLK_GOUT_CLKCMU_HSI1_NOC, "gout_clkcmu_hsi1_noc", "mout_clkcmu_hsi1_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI1_NOC, 21, 0, 0),
+	GATE(CLK_CLKCMU_MIF_SWITCH, "clkcmu_mif_switch", "mout_clkcmu_mif_switch",
+	     CLK_CON_GAT_CLKCMU_MIF_SWITCH, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_MFC_MFC, "gout_clkcmu_mfc_mfc", "mout_clkcmu_mfc_mfc",
+	     CLK_CON_GAT_GATE_CLKCMU_MFC_MFC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_G2D_G2D, "gout_clkcmu_g2d_g2d", "mout_clkcmu_g2d_g2d",
+	     CLK_CON_GAT_GATE_CLKCMU_G2D_G2D, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HSI0_USB31DRD, "gout_clkcmu_hsi0_usb31drd", "mout_clkcmu_hsi0_usb31drd",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI0_USB31DRD, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HSI2_NOC, "gout_clkcmu_hsi2_noc", "mout_clkcmu_hsi2_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI2_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_DPU_NOC, "gout_clkcmu_dpu_noc", "mout_clkcmu_dpu_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_DPU_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_G3D_SWITCH, "gout_clkcmu_g3d_switch", "mout_clkcmu_g3d_switch",
+	     CLK_CON_GAT_GATE_CLKCMU_G3D_SWITCH, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_MISC_NOC, "gout_clkcmu_misc_noc", "mout_clkcmu_misc_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_MISC_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CSIS_NOC, "gout_clkcmu_csis_noc", "mout_clkcmu_csis_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_CSIS_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_PERIC0_NOC, "gout_clkcmu_peric0_noc", "mout_clkcmu_peric0_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_PERIC0_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_PERIC1_NOC, "gout_clkcmu_peric1_noc", "mout_clkcmu_peric1_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_PERIC1_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CPUCL0_SWITCH, "gout_clkcmu_cpucl0_switch", "mout_clkcmu_cpucl0_switch",
+	     CLK_CON_GAT_GATE_CLKCMU_CPUCL0_SWITCH, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_NOCL0_NOC, "gout_clkcmu_nocl0_noc", "mout_clkcmu_nocl0_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_NOCL0_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_ITP_NOC, "gout_clkcmu_itp_noc", "mout_clkcmu_itp_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_ITP_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_G3AA_G3AA, "gout_clkcmu_g3aa_g3aa", "mout_clkcmu_g3aa_g3aa",
+	     CLK_CON_GAT_GATE_CLKCMU_G3AA_G3AA, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_MCSC_ITSC, "gout_clkcmu_mcsc_itsc", "mout_clkcmu_mcsc_itsc",
+	     CLK_CON_GAT_GATE_CLKCMU_MCSC_ITSC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_G2D_MSCL, "gout_clkcmu_g2d_mscl", "mout_clkcmu_g2d_mscl",
+	     CLK_CON_GAT_GATE_CLKCMU_G2D_MSCL, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HPM, "gout_clkcmu_hpm", "mout_clkcmu_hpm",
+	     CLK_CON_GAT_GATE_CLKCMU_HPM, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HSI2_PCIE, "gout_clkcmu_hsi2_pcie", "mout_clkcmu_hsi2_pcie",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI2_PCIE, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CPUCL0_DBG_NOC, "gout_clkcmu_cpucl0_dbg_noc", "mout_clkcmu_cpucl0_dbg",
+	     CLK_CON_GAT_GATE_CLKCMU_CPUCL0_DBG_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CIS_CLK0, "gout_clkcmu_cis_clk0", "mout_clkcmu_cis_clk0",
+	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK0, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CIS_CLK1, "gout_clkcmu_cis_clk1", "mout_clkcmu_cis_clk1",
+	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK1, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CIS_CLK3, "gout_clkcmu_cis_clk3", "mout_clkcmu_cis_clk3",
+	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK3, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CIS_CLK2, "gout_clkcmu_cis_clk2", "mout_clkcmu_cis_clk2",
+	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK2, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_BO_NOC, "gout_clkcmu_bo_noc", "mout_clkcmu_bo_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_BO_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HSI2_UFS_EMBD, "gout_clkcmu_hsi2_ufs_embd", "mout_clkcmu_hsi2_ufs_embd",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI2_UFS_EMBD, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HSI0_DPGTC, "gout_clkcmu_hsi0_dpgtc", "mout_clkcmu_hsi0_dpgtc",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI0_DPGTC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_MIF_NOCP, "gout_clkcmu_mif_nocp", "mout_clkcmu_mif_nocp",
+	     CLK_CON_GAT_GATE_CLKCMU_MIF_NOCP, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_PERIC0_IP, "gout_clkcmu_peric0_ip", "mout_clkcmu_peric0_ip",
+	     CLK_CON_GAT_GATE_CLKCMU_PERIC0_IP, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_PERIC1_IP, "gout_clkcmu_peric1_ip", "mout_clkcmu_peric1_ip",
+	     CLK_CON_GAT_GATE_CLKCMU_PERIC1_IP, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_TPU_NOC, "gout_clkcmu_tpu_noc", "mout_clkcmu_tpu_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_TPU_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HSI0_USBDPDBG, "gout_clkcmu_hsi0_usbdpdbg", "mout_clkcmu_hsi0_usbdpdbg",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI0_USBDPDBG, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_PDP_VRA, "gout_clkcmu_pdp_vra", "mout_clkcmu_pdp_vra",
+	     CLK_CON_GAT_GATE_CLKCMU_PDP_VRA, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CPUCL1_SWITCH, "gout_clkcmu_cpucl1_switch", "mout_clkcmu_cpucl1_switch",
+	     CLK_CON_GAT_GATE_CLKCMU_CPUCL1_SWITCH, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HSI1_PCIE, "gout_clkcmu_hsi1_pcie", "mout_clkcmu_hsi1_pcie",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI1_PCIE, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HSI0_NOC, "gout_clkcmu_hsi0_noc", "mout_clkcmu_hsi0_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI0_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_IPP_NOC, "gout_clkcmu_ipp_noc", "mout_clkcmu_ipp_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_IPP_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CIS_CLK4, "gout_clkcmu_cis_clk4", "mout_clkcmu_cis_clk4",
+	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK4, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_TNR_NOC, "gout_clkcmu_tnr_noc", "mout_clkcmu_tnr_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_TNR_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_NOCL2A_NOC, "gout_clkcmu_nocl2a_noc", "mout_clkcmu_nocl2a_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_NOCL2A_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_NOCL1A_NOC, "gout_clkcmu_nocl1a_noc", "mout_clkcmu_nocl1a_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_NOCL1A_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_NOCL1B_NOC, "gout_clkcmu_nocl1b_noc", "mout_clkcmu_nocl1b_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_NOCL1B_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CIS_CLK5, "gout_clkcmu_cis_clk5", "mout_clkcmu_cis_clk5",
+	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK5, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CIS_CLK6, "gout_clkcmu_cis_clk6", "mout_clkcmu_cis_clk6",
+	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK6, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CIS_CLK7, "gout_clkcmu_cis_clk7", "mout_clkcmu_cis_clk7",
+	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK7, 21, 0, 0),
+	GATE(CLK_CLKCMU_CPUCL0_BOOST, "clkcmu_cpucl0_boost", "mout_clkcmu_cmu_boost_option1",
+	     CLK_CON_GAT_CLKCMU_CPUCL0_BOOST, 21, 0, 0),
+	GATE(CLK_CLKCMU_CPUCL1_BOOST, "clkcmu_cpucl1_boost", "mout_clkcmu_cmu_boost_option1",
+	     CLK_CON_GAT_CLKCMU_CPUCL1_BOOST, 21, 0, 0),
+	GATE(CLK_CLKCMU_NOCL1B_BOOST, "clkcmu_nocl1b_boost", "mout_clkcmu_cmu_boost_option1",
+	     CLK_CON_GAT_CLKCMU_NOCL1B_BOOST, 21, 0, 0),
+	GATE(CLK_CLKCMU_NOCL2A_BOOST, "clkcmu_nocl2a_boost", "mout_clkcmu_cmu_boost_option1",
+	     CLK_CON_GAT_CLKCMU_NOCL2A_BOOST, 21, 0, 0),
+	GATE(CLK_CLKCMU_NOCL1A_BOOST, "clkcmu_nocl1a_boost", "mout_clkcmu_cmu_boost_option1",
+	     CLK_CON_GAT_CLKCMU_NOCL1A_BOOST, 21, 0, 0),
+	GATE(CLK_CLKCMU_NOCL0_BOOST, "clkcmu_nocl0_boost", "mout_clkcmu_cmu_boost_option1",
+	     CLK_CON_GAT_CLKCMU_NOCL0_BOOST, 21, 0, 0),
+	GATE(CLK_CLKCMU_MIF_BOOST, "clkcmu_mif_boost", "mout_clkcmu_cmu_boost_option1",
+	     CLK_CON_GAT_CLKCMU_MIF_BOOST, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_DNS_NOC, "gout_clkcmu_dns_noc", "mout_clkcmu_dns_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_DNS_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_GDC_GDC0, "gout_clkcmu_gdc_gdc0", "mout_clkcmu_gdc_gdc0",
+	     CLK_CON_GAT_GATE_CLKCMU_GDC_GDC0, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_GDC_GDC1, "gout_clkcmu_gdc_gdc1", "mout_clkcmu_gdc_gdc1",
+	     CLK_CON_GAT_GATE_CLKCMU_GDC_GDC1, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_MCSC_MCSC, "gout_clkcmu_mcsc_mcsc", "mout_clkcmu_mcsc_mcsc",
+	     CLK_CON_GAT_GATE_CLKCMU_MCSC_MCSC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_TPU_TPU, "gout_clkcmu_tpu_tpu", "mout_clkcmu_tpu_tpu",
+	     CLK_CON_GAT_GATE_CLKCMU_TPU_TPU, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CMU_BOOST, "gout_clkcmu_cmu_boost", "mout_clkcmu_cmu_boost",
+	     CLK_CON_GAT_GATE_CLKCMU_CMU_BOOST, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_HSI2_MMCCARD, "gout_clkcmu_hsi2_mmccard", "mout_clkcmu_hsi2_mmc_card",
+	     CLK_CON_GAT_GATE_CLKCMU_HSI2_MMCCARD, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_G3D_GLB, "gout_clkcmu_g3d_glb", "mout_clkcmu_g3d_glb",
+	     CLK_CON_GAT_GATE_CLKCMU_G3D_GLB, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_CPUCL2_SWITCH, "gout_clkcmu_cpucl2_switch", "mout_clkcmu_cpucl2_switch",
+	     CLK_CON_GAT_GATE_CLKCMU_CPUCL2_SWITCH, 21, 0, 0),
+	GATE(CLK_CLKCMU_CPUCL2_BOOST, "clkcmu_cpucl2_boost", "mout_clkcmu_cmu_boost_option1",
+	     CLK_CON_GAT_CLKCMU_CPUCL2_BOOST, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_GDC_SCSC, "gout_clkcmu_gdc_scsc", "mout_clkcmu_gdc_scsc",
+	     CLK_CON_GAT_GATE_CLKCMU_GDC_SCSC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_MISC_SSS, "gout_clkcmu_misc_sss", "mout_clkcmu_misc_sss",
+	     CLK_CON_GAT_GATE_CLKCMU_MISC_SSS, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_DISP_NOC, "gout_clkcmu_disp_noc", "mout_clkcmu_disp_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_DISP_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_EH_NOC, "gout_clkcmu_eh_noc", "mout_clkcmu_eh_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_EH_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_TOP_CMUREF, "gout_clkcmu_top_cmuref", "mout_clkcmu_top_cmuref",
+	     CLK_CON_GAT_GATE_CLKCMU_TOP_CMUREF, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_PDP_NOC, "gout_clkcmu_pdp_noc", "mout_clkcmu_pdp_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_PDP_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_TPU_UART, "gout_clkcmu_tpu_uart", "mout_clkcmu_tpu_uart",
+	     CLK_CON_GAT_GATE_CLKCMU_TPU_UART, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_TPU_TPUCTL, "gout_clkcmu_tpu_tpuctl", "mout_clkcmu_tpu_tpuctl",
+	     CLK_CON_GAT_GATE_CLKCMU_TPU_TPUCTL, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_G3D_NOCD, "gout_clkcmu_g3d_nocd", "mout_clkcmu_g3d_nocd",
+	     CLK_CON_GAT_GATE_CLKCMU_G3D_NOCD, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_AUR_AUR, "gout_clkcmu_aur_aur", "mout_clkcmu_aur_aur",
+	     CLK_CON_GAT_GATE_CLKCMU_AUR_AUR, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_AUR_NOC, "gout_clkcmu_aur_noc", "mout_clkcmu_aur_noc",
+	     CLK_CON_GAT_GATE_CLKCMU_AUR_NOC, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_AUR_AURCTL, "gout_clkcmu_aur_aurctl", "mout_clkcmu_aur_aurctl",
+	     CLK_CON_GAT_GATE_CLKCMU_AUR_AURCTL, 21, 0, 0),
+};
+
+static const struct samsung_cmu_info top_cmu_info __initconst = {
+	.pll_clks		= top_pll_clks,
+	.nr_pll_clks		= ARRAY_SIZE(top_pll_clks),
+	.mux_clks		= top_mux_clks,
+	.nr_mux_clks		= ARRAY_SIZE(top_mux_clks),
+	.div_clks		= top_div_clks,
+	.nr_div_clks		= ARRAY_SIZE(top_div_clks),
+	.gate_clks		= top_gate_clks,
+	.nr_gate_clks		= ARRAY_SIZE(top_gate_clks),
+	.nr_clk_ids		= CLKS_NR_TOP,
+	/*
+	 * DEV stage 1: no .clk_regs and no .auto_clock_gate on purpose, so that
+	 * registering the CMU does not write any CMU register.
+	 */
+};
+
+static void __init gs201_cmu_top_init(struct device_node *np)
+{
+	exynos_arm64_register_cmu(NULL, np, &top_cmu_info);
+}
+
+/* Register CMU_TOP early, as it's a dependency for other early domains */
+CLK_OF_DECLARE(gs201_cmu_top, "google,gs201-cmu-top",
+	       gs201_cmu_top_init);
