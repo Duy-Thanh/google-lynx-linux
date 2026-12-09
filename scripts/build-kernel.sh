@@ -70,6 +70,8 @@ mkdir -p "$OUT"
 [ -f "$OUT/.config" ] || kmake "$DEFCONFIG"
 # dtbs first: the DEV built-in DTB (dev-lynx-dtb.S) .incbin's gs201-lynx.dtb
 kmake dtbs
+# dev-lynx-dtb.o only .incbin's the dtb; make it follow the dtb just built
+[ "$DTB" -nt "$OUT/drivers/soc/samsung/dev-lynx-dtb.o" ] && rm -f "$OUT/drivers/soc/samsung/dev-lynx-dtb.o"
 kmake "$KIMG"
 
 echo "kernel: $OUT/arch/arm64/boot/$KIMG ($(stat -c %s "$OUT/arch/arm64/boot/$KIMG") bytes)"
@@ -89,6 +91,18 @@ args=(
 )
 [ -n "${INITRD:-}" ] && args+=(--ramdisk "$INITRD")
 [ "$HDR" = 2 ] && args+=(--dtb "$DTB")
+
+# the kernel uses the DTB built in via drivers/soc/samsung/dev-lynx-dtb.o; refuse
+# to package a kernel whose embedded copy differs from the freshly built DTB
+EMB=$(mktemp)
+llvm-objcopy -O binary -j .init.rodata "$OUT/drivers/soc/samsung/dev-lynx-dtb.o" "$EMB"
+if ! cmp -s "$EMB" "$DTB"; then
+	rm -f "$EMB"
+	echo "embedded DTB (dev-lynx-dtb.o) differs from $DTB: rm the .o and rebuild" >&2
+	exit 1
+fi
+rm -f "$EMB"
+echo "embedded DTB matches $DTB"
 
 mkbootimg "${args[@]}"
 

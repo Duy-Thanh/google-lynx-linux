@@ -35,33 +35,11 @@
 		      <0x9 0x80000000 0x80000000>;
 	};
 
-    /*
-	 * DEV: USB is left powered and clocked by ABL (fastboot). Until the CMU and
-	 * S2MPG12 (ACPM) drivers exist, describe its inputs as fixed placeholders.
-	 * PHY ref = 19.2 MHz (SSPPLLCTL.FSEL = 0 read back on device, stock
-	 * phy_ref_clock = 19200000). dwc3 ref = 40 MHz as on gs101.
+	/*
+	 * DEV: USB supplies are left on by ABL. Until the S2MPG12 (ACPM) regulators
+	 * exist, describe them with one always-on placeholder. USB clocks come from
+	 * CMU_HSI0 (real gates since DEV stage 2c).
 	 */
-	clk_usb_dummy: clock-usb-dummy {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <26000000>;
-		clock-output-names = "usb_dummy";
-	};
-
-	clk_usb_phy_ref: clock-usb-phy-ref {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <19200000>;
-		clock-output-names = "usb_phy_ref";
-	};
-
-	clk_usb_dwc3_ref: clock-usb-dwc3-ref {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <40000000>;
-		clock-output-names = "usb_dwc3_ref";
-	};
-
 	reg_usb_dummy: regulator-usb-dummy {
 		compatible = "regulator-fixed";
 		regulator-name = "usb_dummy";
@@ -254,7 +232,8 @@
 };
 
 &usbdrd31_dwc3 {
-	clocks = <&clk_usb_dwc3_ref>;
+	/* real CMU_HSI0 ref clock (DEV stage 2c-2): 19.2 MHz despite the "_40" name */
+	clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB31DRD_REF_CLK_40>;
 	clock-names = "ref";
 	/*
 	 * DEV stage 1g-a: still peripheral-only. "usb-role-switch" is set only so
