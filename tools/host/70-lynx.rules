@@ -1,0 +1,10 @@
+# Host udev rules for Pixel 7a mainline (lynx) USB gadget 18d1:4ee7.
+# Install: sudo cp tools/host/70-lynx.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+
+# keep ModemManager away from the ACM ports (its AT probing caused disconnect storms)
+ACTION=="add|change", SUBSYSTEM=="usb", ATTRS{idVendor}=="18d1", ATTRS{idProduct}=="4ee7", ENV{ID_MM_DEVICE_IGNORE}="1"
+ACTION=="add|change", SUBSYSTEM=="tty", ATTRS{idVendor}=="18d1", ATTRS{idProduct}=="4ee7", ENV{ID_MM_DEVICE_IGNORE}="1"
+
+# NCM network: stable name lynx0, not managed by NetworkManager, host IP 10.15.19.1/24
+ACTION=="add", SUBSYSTEM=="net", ATTRS{idVendor}=="18d1", ATTRS{idProduct}=="4ee7", NAME="lynx0", ENV{NM_UNMANAGED}="1", \
+	RUN+="/bin/sh -c 'sleep 1; /usr/bin/ip link set lynx0 up; /usr/bin/ip addr replace 10.15.19.1/24 dev lynx0'"

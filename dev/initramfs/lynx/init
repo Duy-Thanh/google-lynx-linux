@@ -100,6 +100,35 @@ if [ "$st" = configured ]; then
 	log "nc shell on 10.15.19.2:23"
 	log "net: $(ifconfig usb0 2>&1 | head -n 2 | tr '\n' ' ')"
 
+	# DEV: USB link monitor. Log every UDC state change with the link/PHY registers.
+	# If the link stays down for 600 s (e.g. no re-enumeration after a cable replug),
+	# dump state and panic, so the log survives as ramoops instead of needing a long-key reset.
+	( prev=configured; down=0
+	  while true; do
+		s=$(cat /sys/class/udc/$UDC/state 2>/dev/null)
+		if [ "$s" != "$prev" ]; then
+			log "udc: $prev -> $s DCTL=$(/lynx/rd32 0x1121c704 | sed 's/.* = //') DSTS=$(/lynx/rd32 0x1121c70c | sed 's/.* = //') UTMI=$(/lynx/rd32 0x11200050 | sed 's/.* = //') HSP=$(/lynx/rd32 0x11200054 | sed 's/.* = //')"
+			prev=$s
+		fi
+		# the UDC state alone stays "configured" after an unplug (VBUS is forced valid in
+		# UTMI); the link then sits in USB2 Suspend: DSTS.USBLNKST (bits 21:18) = 3
+		d=$(/lynx/rd32 0x1121c70c | sed 's/.* = //')
+		lnk=$(( (d >> 18) & 0xf ))
+		if [ "$s" = configured ] && [ $lnk != 3 ]; then down=0; else down=$((down + 1)); fi
+		[ $down = 5 ] && log "udc: link down 5s (state=$s USBLNKST=$lnk DSTS=$d)"
+		# NOTE: no VBUS detection yet (VBUS forced valid in UTMI): an unplug looks like a
+		# bus suspend (DSTS.USBLNKST=3) and a replug is never noticed. Toggling
+		# soft_connect does not help (PHY in L2). Needs the TCPC (max77759) for VBUS/role.
+		if [ $down -ge 600 ]; then
+			dump "link down 600s: DWC3 GCTL GUSB2PHYCFG DCTL DSTS GSTS" "/lynx/rd32 0x1121c110 0x1121c200 0x1121c704 0x1121c70c 0x1121c118"
+			dump "link down 600s: PHY +04 +20 +50 +54 +58" "/lynx/rd32 0x11200004 0x11200020 0x11200050 0x11200054 0x11200058"
+			log "USB link lost, triggering panic for ramoops capture"
+			sleep 1; echo c > /proc/sysrq-trigger
+		fi
+		sleep 1
+	  done ) &
+	log "usb link monitor started"
+
 	# interactive shell on ttyGS0 (host: picocom /dev/ttyACM0); respawn on exit
 	log "starting shell on /dev/ttyGS0"
 	while true; do
