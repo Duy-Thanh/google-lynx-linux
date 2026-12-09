@@ -236,6 +236,20 @@
 			};
 		};
 
+		cmu_hsi0: clock-controller@11000000 {
+			/* DEV stage 1: registered read-only, no consumers yet */
+			compatible = "google,gs201-cmu-hsi0";
+			reg = <0x11000000 0x10000>;
+			#clock-cells = <1>;
+
+			clocks = <&ext_24_5m>,
+				 <&cmu_top CLK_CLKCMU_HSI0_NOC>,
+				 <&cmu_top CLK_CLKCMU_HSI0_DPGTC>,
+				 <&cmu_top CLK_CLKCMU_HSI0_USB31DRD>,
+				 <&cmu_top CLK_GOUT_CLKCMU_HSI0_USBDPDBG>;
+			clock-names = "oscclk", "bus", "dpgtc", "usb31drd", "usbdpdbg";
+		};
+
 		cmu_peric1: clock-controller@10c00000 {
 			/* DEV stage 1: registered read-only, no consumers yet */
 			compatible = "google,gs201-cmu-peric1";
