@@ -11,10 +11,10 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..2ddf5ef02
+index 000000000..e44503832
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,319 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Google Pixel 7a (lynx)
@@ -40,8 +40,8 @@ index 000000000..2ddf5ef02
 +
 +	chosen {
 +		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
-+		/* scsi_mod.scan=manual (DEV): a broken UFS link must not block init; scan by hand */
-+	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init scsi_mod.scan=manual";
++		/* add ufs_exynos.dev_probe=0 to skip UFS at boot if it ever breaks again */
++	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init";
 +	};
 +
 +	/* 8 GiB LPDDR5: 0x80000000-0xffffffff and 0x880000000-0x9ffffffff */
@@ -321,16 +321,13 @@ index 000000000..2ddf5ef02
 + */
 +&ufs_0 {
 +	/*
-+	 * DEV stage 3c test: with dma-coherent the NOP OUT responses read back as
-+	 * all-zero ("Invalid device management cmd response: 0"), i.e. the CPU sees
-+	 * stale cache lines. Try non-coherent DMA (cache maintenance) instead.
++	 * dma-coherent (from gs201.dtsi) is back for stage 3e: the all-zero NOP OUT
++	 * responses were caused by the PRDT byte-granularity quirk, not coherency.
 +	 */
-+	/delete-property/ dma-coherent;
 +	/*
-+	 * DEV stage 3c test: HS-G4 gives "samsung-ufs-phy: failed to get cdr lock",
-+	 * a DL error (0x80000002) and the first SCSI command times out. Try HS-G1.
++	 * HS-G1 worked once the 38.4 MHz refclk PHY setting was added (CDR locks).
++	 * DEV stage 3d: no gear limit, let it negotiate HS-G4 like ABL.
 +	 */
-+	limit-hs-gear = <1>;
 +	status = "okay";
 +};
 +
@@ -1570,7 +1567,7 @@ index 000000000..9099fd358
 +device_initcall(gs201_fbprobe_register);
 \ No newline at end of file
 diff --git a/drivers/ufs/host/ufs-exynos.c b/drivers/ufs/host/ufs-exynos.c
-index 265e01467..b76b9fefa 100644
+index 265e01467..fb18b9d47 100644
 --- a/drivers/ufs/host/ufs-exynos.c
 +++ b/drivers/ufs/host/ufs-exynos.c
 @@ -1767,6 +1767,8 @@ static int exynos_ufs_negotiate_pwr_mode(struct ufs_hba *hba,
@@ -1604,23 +1601,24 @@ index 265e01467..b76b9fefa 100644
  static int gs101_ufs_post_link(struct exynos_ufs *ufs)
  {
  	struct ufs_hba *hba = ufs->hba;
-@@ -2126,6 +2143,15 @@ static struct ufs_hba_variant_ops ufs_hba_exynosauto_vh_ops = {
+@@ -2126,6 +2143,16 @@ static struct ufs_hba_variant_ops ufs_hba_exynosauto_vh_ops = {
  	.link_startup_notify		= exynosauto_ufs_vh_link_startup_notify,
  };
  
 +/*
-+ * DEV(lynx): do not probe at boot unless asked, so a broken UFS link cannot
-+ * block init (ufshcd_async_scan is waited for before init runs). From a shell:
++ * DEV(lynx): escape hatch. Boot with ufs_exynos.dev_probe=0 to skip UFS at boot
++ * (a broken UFS link blocks init: ufshcd_async_scan is waited for before init
++ * runs), then bind by hand from a shell:
 + *   echo 1 > /sys/module/ufs_exynos/parameters/dev_probe
 + *   echo 14700000.ufs > /sys/bus/platform/drivers/exynos-ufshc/bind
 + */
-+static bool dev_probe;
++static bool dev_probe = true;
 +module_param(dev_probe, bool, 0644);
 +
  static int exynos_ufs_probe(struct platform_device *pdev)
  {
  	int err;
-@@ -2134,6 +2160,11 @@ static int exynos_ufs_probe(struct platform_device *pdev)
+@@ -2134,6 +2161,11 @@ static int exynos_ufs_probe(struct platform_device *pdev)
  	const struct exynos_ufs_drv_data *drv_data =
  		device_get_match_data(dev);
  
@@ -1632,7 +1630,7 @@ index 265e01467..b76b9fefa 100644
  	if (drv_data && drv_data->vops)
  		vops = drv_data->vops;
  
-@@ -2296,6 +2327,28 @@ static const struct exynos_ufs_drv_data gs101_ufs_drvs = {
+@@ -2296,6 +2328,28 @@ static const struct exynos_ufs_drv_data gs101_ufs_drvs = {
  	.suspend		= gs101_ufs_suspend,
  };
  
@@ -1661,7 +1659,7 @@ index 265e01467..b76b9fefa 100644
  static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
  	.uic_attr               = &exynos7_uic_attr,
  	.quirks                 = UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING,
-@@ -2312,6 +2365,8 @@ static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
+@@ -2312,6 +2366,8 @@ static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
  };
  
  static const struct of_device_id exynos_ufs_of_match[] = {
