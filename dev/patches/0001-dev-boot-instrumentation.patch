@@ -11,10 +11,10 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..a79f3e8ed
+index 000000000..6c21ae6bc
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,240 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Google Pixel 7a (lynx)
@@ -239,8 +239,7 @@ index 000000000..a79f3e8ed
 +	vdd33-usb20-supply = <&reg_usb_dummy>;
 +	vdda-usbdp-supply = <&reg_usb_dummy>;
 +	vddh-usbdp-supply = <&reg_usb_dummy>;
-+	/* DEV experiment: leave the PHY exactly as ABL configured it (no driver) */
-+	status = "disabled";
++	status = "okay";
 +};
 +
 +&usbdrd31 {
@@ -250,9 +249,6 @@ index 000000000..a79f3e8ed
 +};
 +
 +&usbdrd31_dwc3 {
-+    /* DEV experiment: no PHY driver, rely on ABL's PHY setup */
-+	/delete-property/ phys;
-+	/delete-property/ phy-names;
 +	clocks = <&clk_usb_dwc3_ref>;
 +	clock-names = "ref";
 +	dr_mode = "peripheral";
@@ -721,6 +717,65 @@ index da09f467a..bdaaff85e 100644
 -TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
 +// TIMER_OF_DECLARE(exynos4210, "samsung,exynos4210-mct", mct_init_spi);
 +// TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
+diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+index 73fad5709..412d4b2aa 100644
+--- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
++++ b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+@@ -1634,8 +1634,10 @@ static int exynos850_usbdrd_utmi_init(struct exynos5_usbdrd_phy *phy_drd)
+ 	reg &= ~HSP_FSV_OUT_EN;
+ 	writel(reg, regs_base + EXYNOS850_DRD_HSP);
+ 
++	/* DEV(lynx): test - skip PIPE3 override + PMA low-power on gs201 */
+ 	if (ss_ports)
+-		exynos5_usbdrd_usb_v3p1_pipe_override(phy_drd);
++		dev_info(phy_drd->dev, "DEVPHY skip pipe_override (ss_ports=%u)\n",
++			 ss_ports);
+ 
+ 	return 0;
+ }
+@@ -1740,6 +1742,25 @@ static int exynos5_usbdrd_gs101_pipe3_init(struct exynos5_usbdrd_phy *phy_drd)
+ 	return exynos5_usbdrd_usbdp_g2_v4_pma_check_cdr_lock(phy_drd);
+ }
+ 
++/* DEV(lynx): trace PHY init/exit and dump link/PHY regs */
++static void gs201_dev_dump(struct exynos5_usbdrd_phy *phy_drd,
++			   struct phy_usb_instance *inst, const char *tag)
++{
++	void __iomem *b = phy_drd->reg_phy;
++
++	dev_info(phy_drd->dev,
++		 "DEVPHY %s id=%d LINKCTRL=%08x LINKPORT=%08x CLKRST=%08x UTMI=%08x HSP=%08x HSPTEST=%08x PARA=%08x SSPPLL=%08x\n",
++		 tag, inst->phy_cfg->id,
++		 readl(b + EXYNOS850_DRD_LINKCTRL),
++		 readl(b + EXYNOS850_DRD_LINKPORT),
++		 readl(b + EXYNOS850_DRD_CLKRST),
++		 readl(b + EXYNOS850_DRD_UTMI),
++		 readl(b + EXYNOS850_DRD_HSP),
++		 readl(b + EXYNOS850_DRD_HSP_TEST),
++		 readl(b + 0x58),
++		 readl(b + EXYNOS850_DRD_SSPPLLCTL));
++}
++
+ static int exynos5_usbdrd_gs101_phy_init(struct phy *phy)
+ {
+ 	struct phy_usb_instance *inst = phy_get_drvdata(phy);
+@@ -1756,13 +1777,16 @@ static int exynos5_usbdrd_gs101_phy_init(struct phy *phy)
+ 			return ret;
+ 		}
+ 	}
++	gs201_dev_dump(phy_drd, inst, "init-enter");
+ 	/*
+ 	 * ... and ungate power via PMU. Without this here, we get an SError
+ 	 * trying to access PMA registers
+ 	 */
+ 	exynos5_usbdrd_phy_isol(inst, false);
++	gs201_dev_dump(phy_drd, inst, "init-after-isol");
+ 
+ 	ret = exynos850_usbdrd_phy_init(phy);
++	gs201_dev_dump(phy_drd, inst, "init-done");
+ 	if (ret) {
+ 		exynos5_usbdrd_phy_isol(inst, true);
+ 		if (inst->phy_cfg->id == EXYNOS5_DRDPHY_UTMI)
 diff --git a/drivers/soc/samsung/Makefile b/drivers/soc/samsung/Makefile
 index 636a76260..f71d91fb0 100644
 --- a/drivers/soc/samsung/Makefile

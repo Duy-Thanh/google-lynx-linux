@@ -230,7 +230,7 @@
 	clock-names = "bus_early", "susp_clk", "link_aclk", "link_pclk";
 	status = "okay";
 };
-d
+
 &usbdrd31_dwc3 {
 	clocks = <&clk_usb_dwc3_ref>;
 	clock-names = "ref";
