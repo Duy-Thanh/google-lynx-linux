@@ -1,6 +1,9 @@
 #!/lynx/busybox sh
-# DEV: first mainline userspace on lynx. Collect info into the kernel log, then panic
-# on purpose (sysrq-c) so ramoops survives the DSS/WDT reset and shows up as LAST KMSG.
+# DEV: mainline userspace on lynx.
+# 1. collect info into the kernel log
+# 2. bring up a USB ACM gadget with a shell on ttyGS0
+# 3. if the host enumerates it: stop the APC watchdogs and keep running (shell over USB)
+#    otherwise: dump info and panic (sysrq-c) so the log survives as LAST KMSG
 B=/lynx/busybox
 $B mkdir -p /proc /sys /dev /lynx/bin
 $B mount -t proc proc /proc
@@ -15,15 +18,79 @@ dump() { log "==== $1"; sh -c "$2" 2>&1 | while read -r l; do log "$l"; done; }
 
 log "hello from /lynx/init (pid $$)"
 dump "uname" "uname -a"
-dump "cmdline" "cat /proc/cmdline"
-dump "dt model/compatible" "cat /proc/device-tree/model; echo; tr '\0' ' ' < /proc/device-tree/compatible; echo"
 dump "platform devices BOUND" "for d in /sys/bus/platform/devices/*; do [ -e \$d/driver ] && echo \"\$(basename \$d) -> \$(basename \$(readlink \$d/driver))\"; done"
-dump "platform devices count (all / bound)" "ls /sys/bus/platform/devices | wc -l; for d in /sys/bus/platform/devices/*; do [ -e \$d/driver ] && echo x; done | wc -l"
 dump "deferred probe" "cat /sys/kernel/debug/devices_deferred"
-dump "regulators" "ls /sys/class/regulator 2>/dev/null | head -n 20"
-dump "clk summary (head)" "head -n 30 /sys/kernel/debug/clk/clk_summary"
-dump "block" "ls /sys/class/block"
 dump "udc" "ls /sys/class/udc"
-log "done, triggering panic for ramoops capture"
+
+# --- USB ACM gadget via configfs ---
+mkdir -p /sys/kernel/config
+mount -t configfs configfs /sys/kernel/config 2>/dev/null
+G=/sys/kernel/config/usb_gadget/lynx
+# the UDC may appear late (deferred probe): wait up to 20 s
+i=0
+while [ $i -lt 20 ]; do
+	UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+	[ -n "$UDC" ] && break
+	sleep 1; i=$((i + 1))
+done
+log "udc '${UDC:-none}' after ${i}s"
+if [ -n "$UDC" ]; then
+	mkdir -p $G
+	echo 0x18d1 > $G/idVendor	# Google
+	echo 0x4ee7 > $G/idProduct	# placeholder for the dev gadget
+	mkdir -p $G/strings/0x409
+	echo "Google" > $G/strings/0x409/manufacturer
+	echo "Pixel 7a mainline (lynx)" > $G/strings/0x409/product
+	echo "lynx-dev" > $G/strings/0x409/serialnumber
+	mkdir -p $G/functions/acm.usb0 $G/functions/acm.usb1 $G/configs/c.1/strings/0x409
+	echo "ACM" > $G/configs/c.1/strings/0x409/configuration
+	ln -s $G/functions/acm.usb0 $G/configs/c.1/
+	ln -s $G/functions/acm.usb1 $G/configs/c.1/	# ttyGS1: live kernel log, device -> host only
+    dump "usb before bind: GSNPSID GCTL GUSB2PHYCFG DCTL DSTS" \
+		"/lynx/rd32 0x1121c120 0x1121c110 0x1121c200 0x1121c704 0x1121c70c"
+	dump "phyctrl before bind +00 +04 +08 +0c +14 +1c +30 +50 +54" \
+		"/lynx/rd32 0x11200000 0x11200004 0x11200008 0x1120000c 0x11200014 0x1120001c 0x11200030 0x11200050 0x11200054"
+	echo "$UDC" > $G/UDC
+	log "gadget bound to $UDC"
+    	sleep 1
+	dump "usb after bind: GCTL GUSB2PHYCFG DCTL DSTS" \
+		"/lynx/rd32 0x1121c110 0x1121c200 0x1121c704 0x1121c70c"
+else
+	log "no UDC"
+fi
+
+# wait for the host (up to ~90 s)
+i=0
+while [ $i -lt 90 ]; do
+	st=$(cat /sys/class/udc/$UDC/state 2>/dev/null)
+	[ "$st" = configured ] && break
+	sleep 1; i=$((i + 1))
+done
+log "udc state after ${i}s: ${st:-none}"
+
+if [ "$st" = configured ]; then
+	# keep the APC watchdogs armed (DSS panic path needs them, and they catch hangs);
+	# kick WTCNT every 30 s (head.S loaded WTDAT=0xffff, ~4 min timeout)
+	( while true; do
+		/lynx/rd32 -w 0x10060008 0xffff >/dev/null
+		/lynx/rd32 -w 0x10070008 0xffff >/dev/null
+		sleep 30
+	  done ) &
+	log "wdt kicker started"
+
+	# live kernel log on ttyGS1 (host: cat /dev/ttyACM1)
+	( while true; do cat /dev/kmsg > /dev/ttyGS1 2>/dev/null; sleep 1; done ) &
+
+	# interactive shell on ttyGS0 (host: picocom /dev/ttyACM0); respawn on exit
+	log "starting shell on /dev/ttyGS0"
+	while true; do
+		setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'
+		sleep 1
+	done
+fi
+
+dump "usb debug: DWC3 GSNPSID DCTL DSTS GSTS" "/lynx/rd32 0x1121c120 0x1121c704 0x1121c70c 0x1121c118"
+dump "deferred probe (end)" "cat /sys/kernel/debug/devices_deferred"
+log "USB not configured, triggering panic for ramoops capture"
 sleep 1
 echo c > /proc/sysrq-trigger

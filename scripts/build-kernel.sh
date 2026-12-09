@@ -3,6 +3,8 @@
 # Usage:
 #   KSRC=~/src/linux DTB=path/to/gs201-lynx.dtb scripts/build-kernel.sh
 # Env:
+#   INITRAMFS_DIR  built-in initramfs dir (CONFIG_INITRAMFS_SOURCE), assembled by
+#                  scripts/mk-initramfs.sh (default ~/src/initramfs; NO_INITRAMFS=1 skips)
 #   AVB_PART_SIZE  boot partition size for the AVB footer (default 67108864 = 64 MiB)
 #   AVB_ROLLBACK   rollback index (default: stock CP4A.261205.008.B2 value)
 #   AVB_OS_VERSION / AVB_SPL   os_version / security_patch props (default: stock values)
@@ -46,9 +48,14 @@ kmake() {
 	fi
 }
 
+# DEV: (re)assemble the built-in initramfs from the repo before every build
+[ "${NO_INITRAMFS:-0}" = 1 ] || "$(dirname "$0")/mk-initramfs.sh"
+
 mkdir -p "$OUT"
 [ -f "$OUT/.config" ] || kmake "$DEFCONFIG"
-kmake "$KIMG" dtbs
+# dtbs first: the DEV built-in DTB (dev-lynx-dtb.S) .incbin's gs201-lynx.dtb
+kmake dtbs
+kmake "$KIMG"
 
 echo "kernel: $OUT/arch/arm64/boot/$KIMG ($(stat -c %s "$OUT/arch/arm64/boot/$KIMG") bytes)"
 [ "${SKIP_BOOTIMG:-0}" = 1 ] && exit 0

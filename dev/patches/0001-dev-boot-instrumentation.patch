@@ -11,16 +11,18 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..33f8097b5
+index 000000000..a79f3e8ed
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,244 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
-+ * Google Pixel 7a (lynx) - minimal bring-up skeleton
++ * Google Pixel 7a (lynx)
 + *
-+ * Phase 1 draft. Console: earlycon on UART (0x10a00000) + simple-framebuffer
-+ * left running by the bootloader.
++ * Phase 2 bring-up DT: CPUs, PSCI, GICv3, arch timer, memory and all firmware
++ * carve-outs. No MCT (initialising it from Linux causes a PMIC-level reset).
++ * Memory map and carve-outs taken from the Linux log with the stock DT
++ * (docs/hardware.md, 2026-12-08).
 + */
 +
 +/dts-v1/;
@@ -31,53 +33,239 @@ index 000000000..33f8097b5
 +	model = "Google Pixel 7a";
 +	compatible = "google,gs201-lynx", "google,gs201";
 +
-+    /* Required by ABL to select the DTB: Product ID 0x09855, rev B0 (stock DTB value) */
++	/* ABL selects the SoC DTB by this (stock value); unused while booting the built-in DTB */
 +	soc_id = <0x09855001>;
 +
 +	chosen {
-+		/* Bootloader expects bootargs specified otherwise it crashes (gs101) */
-+		bootargs = "";
++		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
++		bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init";
++	};
 +
-+		/*
-+		 * Display framebuffer as set up by the bootloader (ABL log:
-+		 * S6E3FC5, 1080x2400, command mode).
-+		 * ASSUMPTION: same splash address as gs101 Pixel 6 (0xfac00000).
-+		 * Verify on device before relying on it.
-+		 */
-+		framebuffer0: framebuffer-0 {
-+			compatible = "simple-framebuffer";
-+			memory-region = <&cont_splash_mem>;
-+			width = <1080>;
-+			height = <2400>;
-+			stride = <(1080 * 4)>;
-+			format = "a8r8g8b8";
-+		};
++	/* 8 GiB LPDDR5: 0x80000000-0xffffffff and 0x880000000-0x9ffffffff */
++	memory@80000000 {
++		device_type = "memory";
++		reg = <0x0 0x80000000 0x80000000>,
++		      <0x8 0x80000000 0x80000000>,
++		      <0x9 0x00000000 0x80000000>,
++		      <0x9 0x80000000 0x80000000>;
++	};
++
++    /*
++	 * DEV: USB is left powered and clocked by ABL (fastboot). Until the CMU and
++	 * S2MPG12 (ACPM) drivers exist, describe its inputs as fixed placeholders.
++	 * PHY ref = 19.2 MHz (SSPPLLCTL.FSEL = 0 read back on device, stock
++	 * phy_ref_clock = 19200000). dwc3 ref = 40 MHz as on gs101.
++	 */
++	clk_usb_dummy: clock-usb-dummy {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <26000000>;
++		clock-output-names = "usb_dummy";
++	};
++
++	clk_usb_phy_ref: clock-usb-phy-ref {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <19200000>;
++		clock-output-names = "usb_phy_ref";
++	};
++
++	clk_usb_dwc3_ref: clock-usb-dwc3-ref {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <40000000>;
++		clock-output-names = "usb_dwc3_ref";
++	};
++
++	reg_usb_dummy: regulator-usb-dummy {
++		compatible = "regulator-fixed";
++		regulator-name = "usb_dummy";
++		regulator-always-on;
++		regulator-boot-on;
 +	};
 +};
 +
 +&reserved_memory {
-+	cont_splash_mem: splash@fac00000 {
-+		reg = <0x0 0xfac00000 (1080 * 2400 * 4)>;
++	/* --- firmware owned, never touch (no-map) --- */
++	ect_binary@90000000 {
++		reg = <0x0 0x90000000 0x3a000>;
++	};
++
++	gsa@90200000 {
++		reg = <0x0 0x90200000 0x400000>;
 +		no-map;
 +	};
 +
-+    /* Downstream debug-snapshot header, read by ABL (DSS_HEADER_ADDR) */
++	tpu_ctx@91e00000 {
++		reg = <0x0 0x91e00000 0x1200000>;
++		no-map;
++	};
++
++	tpu_fw@93000000 {
++		reg = <0x0 0x93000000 0x1000000>;
++		no-map;
++	};
++
++	aoc@94000000 {
++		reg = <0x0 0x94000000 0x3000000>;
++		no-map;
++	};
++
++	xhci_dma@97000000 {
++		reg = <0x0 0x97000000 0x400000>;
++		no-map;
++	};
++
++	gxp_fw@98000000 {
++		reg = <0x0 0x98000000 0x400000>;
++		no-map;
++	};
++
++	gxp_scratchpad@98400000 {
++		reg = <0x0 0x98400000 0x100000>;
++		no-map;
++	};
++
++	pkvm_guest_firmware@b5000000 {
++		reg = <0x0 0xb5000000 0xc0000>;
++		no-map;
++	};
++
++	sec_dram@b7200000 {
++		reg = <0x0 0xb7200000 0x8e00000>;
++		no-map;
++	};
++
++	seclog@c3000000 {
++		reg = <0x0 0xc3000000 0x80000>;
++	};
++
++	/* Downstream debug-snapshot (DSS): header read by ABL + log areas */
 +	dss_header: dss-header@d8100000 {
 +		reg = <0x0 0xd8100000 0x10000>;
 +		no-map;
++	};
++
++	dss_log_kevents@d8110000 {
++		reg = <0x0 0xd8110000 0x700000>;
++		no-map;
++	};
++
++	dss_log_s2d@d8810000 {
++		reg = <0x0 0xd8810000 0x1800000>;
++		no-map;
++	};
++
++	dss_log_array_reset@da010000 {
++		reg = <0x0 0xda010000 0xa00000>;
++		no-map;
++	};
++
++	dss_log_bcm@dd610000 {
++		reg = <0x0 0xdd610000 0x400000>;
++		no-map;
++	};
++
++	dss_log_itmon@dda10000 {
++		reg = <0x0 0xdda10000 0x10000>;
++		no-map;
++	};
++
++	sec_pt@e0000000 {
++		reg = <0x0 0xe0000000 0x3800000>;
++		no-map;
++	};
++
++	/* Modem (S5300) shared memory */
++	cp_rmem_1@e8000000 {
++		reg = <0x0 0xe8000000 0x2000000>;
++	};
++
++	cp_rmem@ea400000 {
++		reg = <0x0 0xea400000 0x800000>;
++	};
++
++	cp_msi_rmem@f6200000 {
++		reg = <0x0 0xf6200000 0x1000>;
++	};
++
++	abl@f8800000 {
++		reg = <0x0 0xf8800000 0x1000000>;
++		no-map;
++	};
++
++	tui@fa3f0000 {
++		reg = <0x0 0xfa3f0000 0x3000000>;
++	};
++
++	dss_log@fd3f0000 {
++		reg = <0x0 0xfd3f0000 0xe000>;
++		no-map;
++	};
++
++	debug_kinfo@fd3fe000 {
++		reg = <0x0 0xfd3fe000 0x1000>;
++		no-map;
++	};
++
++	/* ramoops@fd3ff000 (0x400000) is in gs201.dtsi */
++
++	bldr_log@fd800000 {
++		reg = <0x0 0xfd800000 0x100000>;
++		no-map;
++	};
++
++	suspend_diag_log@fd90c000 {
++		reg = <0x0 0xfd90c000 0x1000>;
++		no-map;
++	};
++
++	mfc_fw@ffdf0000 {
++		reg = <0x0 0xffdf0000 0x210000>;
 +	};
 +};
 +
 +&ext_26m {
 +	clock-frequency = <26000000>;
 +};
++
++&usbdrd31_phy {
++	clocks = <&clk_usb_dummy>, <&clk_usb_phy_ref>, <&clk_usb_dummy>,
++		 <&clk_usb_dummy>, <&clk_usb_dummy>;
++	clock-names = "phy", "ref", "ctrl_aclk", "ctrl_pclk", "scl_pclk";
++	pll-supply = <&reg_usb_dummy>;
++	dvdd-usb20-supply = <&reg_usb_dummy>;
++	vddh-usb20-supply = <&reg_usb_dummy>;
++	vdd33-usb20-supply = <&reg_usb_dummy>;
++	vdda-usbdp-supply = <&reg_usb_dummy>;
++	vddh-usbdp-supply = <&reg_usb_dummy>;
++	/* DEV experiment: leave the PHY exactly as ABL configured it (no driver) */
++	status = "disabled";
++};
++
++&usbdrd31 {
++	clocks = <&clk_usb_dummy>, <&clk_usb_dummy>, <&clk_usb_dummy>, <&clk_usb_dummy>;
++	clock-names = "bus_early", "susp_clk", "link_aclk", "link_pclk";
++	status = "okay";
++};
++
++&usbdrd31_dwc3 {
++    /* DEV experiment: no PHY driver, rely on ABL's PHY setup */
++	/delete-property/ phys;
++	/delete-property/ phy-names;
++	clocks = <&clk_usb_dwc3_ref>;
++	clock-names = "ref";
++	dr_mode = "peripheral";
++	maximum-speed = "high-speed";	/* USB2 only for now: no USB3/DP PHY bring-up */
++	status = "okay";
++};
 \ No newline at end of file
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..f548b2d4e
+index 000000000..257a0e6c6
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,242 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -99,7 +287,11 @@ index 000000000..f548b2d4e
 +
 +	interrupt-parent = <&gic>;
 +
-+	/* 26 MHz on gs201 (CAL-IF FIXEDRATE OSCCLK_*), gs101 uses 24.576 MHz */
++	/*
++	 * OSCCLK per CAL-IF FIXEDRATE is 26 MHz (gs101: 24.576 MHz).
++	 * Note: the arch timer / system counter runs at 24.576 MHz (Linux log), it is
++	 * not derived from this node.
++	 */
 +	ext_26m: clock-1 {
 +		compatible = "fixed-clock";
 +		#clock-cells = <0>;
@@ -267,6 +459,44 @@ index 000000000..f548b2d4e
 +				};
 +			};
 +		};
++
++        pmu_system_controller: system-controller@18060000 {
++			/* Same PMU block as gs101; secure writes go through EL3 SMC 0x82000504 */
++			compatible = "google,gs101-pmu";
++			reg = <0x18060000 0x10000>;
++		};
++
++		usbdrd31_phy: phy@11200000 {
++			/* gs201 USB31DRD PHY: same IP as gs101, different addresses */
++			compatible = "google,gs101-usb31drd-phy";
++			reg = <0x11200000 0x0200>,
++			      <0x11100000 0x0800>,
++			      <0x110f0000 0x2800>;
++			reg-names = "phy", "pcs", "pma";
++			#phy-cells = <1>;
++			samsung,pmu-syscon = <&pmu_system_controller>;
++			status = "disabled";
++		};
++
++		usbdrd31: usb@11210000 {
++			compatible = "google,gs101-dwusb3";
++			ranges = <0x0 0x11210000 0x10000>;
++			#address-cells = <1>;
++			#size-cells = <1>;
++			status = "disabled";
++
++			usbdrd31_dwc3: usb@0 {
++				compatible = "snps,dwc3";
++				reg = <0x0 0x10000>;
++				interrupts = <GIC_SPI 379 IRQ_TYPE_LEVEL_HIGH 0>;
++				phys = <&usbdrd31_phy 0>;
++				phy-names = "usb2-phy";
++				snps,has-lpm-erratum;
++				snps,dis_u2_susphy_quirk;
++				snps,dis_u3_susphy_quirk;
++				status = "disabled";
++			};
++		};
 +	};
 +
 +	timer {
@@ -424,19 +654,22 @@ index f9338257a..93c775740 100644
 +	dev_progress(0x3a);
  }
 diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
-index a707deba6..a54f373ff 100644
+index a707deba6..d905ba5f8 100644
 --- a/arch/arm64/kernel/setup.c
 +++ b/arch/arm64/kernel/setup.c
-@@ -55,6 +55,8 @@
+@@ -55,6 +55,11 @@
  #include <asm/xen/hypervisor.h>
  #include <asm/mmu_context.h>
  
 +#include <asm/dev_progress.h>
 +
++/* DEV ONLY: built-in DTB (drivers/soc/samsung/dev-lynx-dtb.S), weak = optional */
++extern const char dev_lynx_dtb[] __weak;
++
  static int num_standard_resources;
  static struct resource *standard_resources;
  
-@@ -192,6 +194,16 @@ static void __init setup_machine_fdt(phys_addr_t dt_phys)
+@@ -192,6 +197,16 @@ static void __init setup_machine_fdt(phys_addr_t dt_phys)
  		 * or oops, so the least terrible thing to do is cpu_relax(),
  		 * or else we could end-up printing non-initialized data, etc.
  		 */
@@ -453,18 +686,22 @@ index a707deba6..a54f373ff 100644
  		while (true)
  			cpu_relax();
  	}
-@@ -288,8 +300,10 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+@@ -288,8 +303,14 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
  
  	early_fixmap_init();
  	early_ioremap_init();
 +	dev_progress(0x3c);
++
++	/* DEV ONLY: ignore ABL's stock DT, boot with our own */
++	if (dev_lynx_dtb)
++		__fdt_pointer = __pa_symbol(dev_lynx_dtb);
  
  	setup_machine_fdt(__fdt_pointer);
 +	dev_progress(0x3d);
  
  	/*
  	 * Initialise the static keys early as they may be enabled by the
-@@ -297,6 +311,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+@@ -297,6 +318,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
  	 */
  	jump_label_init();
  	parse_early_param();
@@ -485,15 +722,39 @@ index da09f467a..bdaaff85e 100644
 +// TIMER_OF_DECLARE(exynos4210, "samsung,exynos4210-mct", mct_init_spi);
 +// TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
 diff --git a/drivers/soc/samsung/Makefile b/drivers/soc/samsung/Makefile
-index 636a76260..4f8e2890e 100644
+index 636a76260..f71d91fb0 100644
 --- a/drivers/soc/samsung/Makefile
 +++ b/drivers/soc/samsung/Makefile
-@@ -14,3 +14,5 @@ obj-$(CONFIG_EXYNOS_PMU_ARM_DRIVERS)	+= exynos3250-pmu.o exynos4-pmu.o \
+@@ -14,3 +14,9 @@ obj-$(CONFIG_EXYNOS_PMU_ARM_DRIVERS)	+= exynos3250-pmu.o exynos4-pmu.o \
  obj-$(CONFIG_EXYNOS_REGULATOR_COUPLER) += exynos-regulator-coupler.o
  
  obj-$(CONFIG_SAMSUNG_PM_CHECK)	+= s3c-pm-check.o
 +obj-y += gs201-dss-dev.o
 +obj-y += gs201-fbprobe.o
++
++# DEV: built-in DTB override (needs `make dtbs` before the kernel image)
++obj-y += dev-lynx-dtb.o
++$(obj)/dev-lynx-dtb.o: arch/arm64/boot/dts/exynos/google/gs201-lynx.dtb
+diff --git a/drivers/soc/samsung/dev-lynx-dtb.S b/drivers/soc/samsung/dev-lynx-dtb.S
+new file mode 100644
+index 000000000..96da25728
+--- /dev/null
++++ b/drivers/soc/samsung/dev-lynx-dtb.S
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * DEV ONLY - NOT FOR UPSTREAM.
++ * Embed our own gs201-lynx.dtb; setup_arch() uses it instead of the stock DT
++ * that ABL passes (stock SoC DTB + DTBO overlay). Path is relative to objtree.
++ */
++	.section .init.rodata, "a"
++	.balign	8
++	.globl	dev_lynx_dtb
++dev_lynx_dtb:
++	.incbin	"arch/arm64/boot/dts/exynos/google/gs201-lynx.dtb"
++	.globl	dev_lynx_dtb_end
++dev_lynx_dtb_end:
+\ No newline at end of file
 diff --git a/drivers/soc/samsung/gs201-dss-dev.c b/drivers/soc/samsung/gs201-dss-dev.c
 new file mode 100644
 index 000000000..71212e5fa
