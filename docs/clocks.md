@@ -33,3 +33,19 @@ them (`PLL_CON0_<PLL>_MUX_SEL`) and the script emits them.
 - Clock names follow a mechanical scheme; align with gs101 naming before upstreaming.
 - Cross-CMU parents (e.g. TOP gates feeding *_USER muxes) must become DT clock inputs.
 - Q-channels, fixed-rate/factor clocks and CMU options (auto clock gating offsets) are not emitted.
+
+## Status on lynx (2026-12-09)
+Driver: `kernel/drivers/clk/samsung/clk-gs201.c` (repo overlay, synced into the kernel tree
+by `scripts/build-kernel.sh`), bindings `kernel/include/dt-bindings/clock/google,gs201.h`.
+
+| CMU | base | state | verified |
+|-----|------|-------|----------|
+| TOP | 0x1e080000 | read-only (no clk_regs, no auto gating) | PLL rates = hand-decoded CON3, no orphans |
+| PERIC1 | 0x10c00000 | read-only, consumers: sysreg_peric1, USI13/HSI2C13 | USI13 399.36/66.56 MHz, I2C to the TCPC works |
+
+- OSCCLK is 24.576 MHz on lynx (GPA1_DAT bit 6 = 0); CAL-IF would use 26 MHz if set.
+- Read-only means `exynos_arm64_init_clocks()` writes nothing; gates are still switched by
+  consumers through CCF (seen on USI13). ABL already enables PERIC1 global auto gating
+  (CONTROLLER_OPTION 0xf1000000), so enabling `auto_clock_gate` later rewrites the same value.
+- `calif2clk.py` fix: IDs of 56+ characters were glued to their value.
+- Next CMUs: APM (pinctrl pclk, PMU), HSI0 (real USB clocks instead of the dummies), HSI2 (UFS).
