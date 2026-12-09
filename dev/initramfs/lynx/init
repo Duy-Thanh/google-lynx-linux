@@ -42,10 +42,11 @@ if [ -n "$UDC" ]; then
 	echo "Google" > $G/strings/0x409/manufacturer
 	echo "Pixel 7a mainline (lynx)" > $G/strings/0x409/product
 	echo "lynx-dev" > $G/strings/0x409/serialnumber
-	mkdir -p $G/functions/acm.usb0 $G/functions/acm.usb1 $G/configs/c.1/strings/0x409
+	mkdir -p $G/functions/acm.usb0 $G/functions/acm.usb1 $G/functions/ncm.usb0 $G/configs/c.1/strings/0x409
 	echo "ACM" > $G/configs/c.1/strings/0x409/configuration
 	ln -s $G/functions/acm.usb0 $G/configs/c.1/
 	ln -s $G/functions/acm.usb1 $G/configs/c.1/	# ttyGS1: live kernel log, device -> host only
+	ln -s $G/functions/ncm.usb0 $G/configs/c.1/	# usb0: network (host: cdc_ncm)
     dump "usb before bind: GSNPSID GCTL GUSB2PHYCFG DCTL DSTS" \
 		"/lynx/rd32 0x1121c120 0x1121c110 0x1121c200 0x1121c704 0x1121c70c"
 	dump "phyctrl before bind +00 +04 +08 +0c +14 +1c +30 +50 +54" \
@@ -80,6 +81,24 @@ if [ "$st" = configured ]; then
 
 	# live kernel log on ttyGS1 (host: cat /dev/ttyACM1)
 	( while true; do cat /dev/kmsg > /dev/ttyGS1 2>/dev/null; sleep 1; done ) &
+
+    # network over USB (NCM): phone 10.15.19.2/24, host 10.15.19.1/24
+	mkdir -p /dev/pts
+	mount -t devpts devpts /dev/pts 2>/dev/null
+	# keep 10.15.19.2 on usb0 (it can be lost when the link re-enumerates)
+	( while true; do
+		ifconfig usb0 2>/dev/null | grep -q 10.15.19.2 || \
+			ifconfig usb0 10.15.19.2 netmask 255.255.255.0 up 2>/dev/null
+		sleep 2
+	  done ) &
+	# shell over TCP (busybox here has no telnetd): host runs `nc 10.15.19.2 23`
+	rm -f /tmp/shfifo; mkdir -p /tmp; mkfifo /tmp/shfifo
+	( while true; do
+		sh -i < /tmp/shfifo 2>&1 | nc -l -p 23 > /tmp/shfifo
+		sleep 1
+	  done ) &
+	log "nc shell on 10.15.19.2:23"
+	log "net: $(ifconfig usb0 2>&1 | head -n 2 | tr '\n' ' ')"
 
 	# interactive shell on ttyGS0 (host: picocom /dev/ttyACM0); respawn on exit
 	log "starting shell on /dev/ttyGS0"

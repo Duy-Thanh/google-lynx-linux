@@ -89,6 +89,11 @@ root: `su -c dd if=/dev/block/by-name/klog of=/sdcard/klog.img bs=1M`.
 Some lines bit-flipped (RAM decay copied to flash). S2D full dump blocked: "No PD user consent".
 dpm_a/dpm_b (36 KiB): debug policy (ABL: "[DPM] check header failed").
 
+Host setup (Gentoo): ModemManager probes new ACM ports (sends "AT"), which caused the gadget
+to disconnect repeatedly. Install /etc/udev/rules.d/70-lynx.rules (ID_MM_DEVICE_IGNORE for
+18d1:4ee7, NM_UNMANAGED, name the NCM iface lynx0), then:
+  sudo ip addr add 10.15.19.1/24 dev lynx0 && sudo ip link set lynx0 up
+
 ## Debug strategy by failure point
 | Kernel dies | Tool |
 |-------------|------|
