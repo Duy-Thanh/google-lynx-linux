@@ -215,8 +215,12 @@
 };
 
 &usbdrd31_phy {
-	clocks = <&clk_usb_dummy>, <&clk_usb_phy_ref>, <&clk_usb_dummy>,
-		 <&clk_usb_dummy>, <&clk_usb_dummy>;
+	/* real CMU_HSI0 gates (DEV stage 2c); ref = 19.2 MHz, matches SSPPLLCTL FSEL */
+	clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_ACLK_PHYCTRL>,
+		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB20_PHY_REFCLK_26>,
+		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_CTRL_IPCLKPORT_ACLK>,
+		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_CTRL_IPCLKPORT_PCLK>,
+		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USBDPPHY_SCL_APB_PCLK>;
 	clock-names = "phy", "ref", "ctrl_aclk", "ctrl_pclk", "scl_pclk";
 	pll-supply = <&reg_usb_dummy>;
 	dvdd-usb20-supply = <&reg_usb_dummy>;
@@ -240,7 +244,11 @@
 };
 
 &usbdrd31 {
-	clocks = <&clk_usb_dummy>, <&clk_usb_dummy>, <&clk_usb_dummy>, <&clk_usb_dummy>;
+	/* real CMU_HSI0 gates (DEV stage 2c) */
+	clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_BUS_CLK_EARLY>,
+		 <&cmu_hsi0 CLK_CLK_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB31DRD_SUSPEND_CLK_26>,
+		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_LINK_IPCLKPORT_ACLK>,
+		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_LINK_IPCLKPORT_PCLK>;
 	clock-names = "bus_early", "susp_clk", "link_aclk", "link_pclk";
 	status = "okay";
 };
