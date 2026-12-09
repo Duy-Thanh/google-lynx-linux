@@ -23,8 +23,11 @@
 
 	chosen {
 		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
-		/* add ufs_exynos.dev_probe=0 to skip UFS at boot if it ever breaks again */
-	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init";
+		/*
+	 * add ufs_exynos.dev_probe=0 to skip UFS at boot if it ever breaks again;
+	 * lynx.nfsroot: /lynx/init mounts it over NCM and chroots the shells into it
+	 */
+	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init lynx.nfsroot=10.15.19.1:/srv/lynx";
 	};
 
 	/* 8 GiB LPDDR5: 0x80000000-0xffffffff and 0x880000000-0x9ffffffff */

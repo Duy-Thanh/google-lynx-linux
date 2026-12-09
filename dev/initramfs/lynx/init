@@ -91,10 +91,31 @@ if [ "$st" = configured ]; then
 			ifconfig usb0 10.15.19.2 netmask 255.255.255.0 up 2>/dev/null
 		sleep 2
 	  done ) &
+	# optional NFS root over NCM: lynx.nfsroot=HOST:/path on the kernel command line.
+	# DEV: chroot (not switch_root), so the initramfs tools (rd32, watchdog kicker,
+	# link monitor) keep running; shells then start inside the NFS root.
+	SHELLCMD="sh -i"
+	NFSROOT=$(sed -n 's/.*lynx\.nfsroot=\([^ ]*\).*/\1/p' /proc/cmdline)
+	if [ -n "$NFSROOT" ]; then
+		mkdir -p /newroot
+		i=0
+		while [ $i -lt 30 ]; do
+			mount -t nfs -o vers=3,nolock,proto=tcp,addr=${NFSROOT%%:*} "$NFSROOT" /newroot 2>/dev/null && break
+			sleep 2; i=$((i + 1))
+		done
+		if mountpoint -q /newroot; then
+			for m in proc sys dev dev/pts; do mkdir -p /newroot/$m; mount --bind /$m /newroot/$m; done
+			SHELLCMD="chroot /newroot /bin/sh -l"
+			log "nfsroot $NFSROOT mounted after $((i * 2))s, shells run in it"
+		else
+			log "nfsroot $NFSROOT: mount failed, staying in the initramfs"
+		fi
+	fi
+
 	# shell over TCP (busybox here has no telnetd): host runs `nc 10.15.19.2 23`
 	rm -f /tmp/shfifo; mkdir -p /tmp; mkfifo /tmp/shfifo
 	( while true; do
-		sh -i < /tmp/shfifo 2>&1 | nc -l -p 23 > /tmp/shfifo
+		$SHELLCMD < /tmp/shfifo 2>&1 | nc -l -p 23 > /tmp/shfifo
 		sleep 1
 	  done ) &
 	log "nc shell on 10.15.19.2:23"
@@ -116,9 +137,7 @@ if [ "$st" = configured ]; then
 		lnk=$(( (d >> 18) & 0xf ))
 		if [ "$s" = configured ] && [ $lnk != 3 ]; then down=0; else down=$((down + 1)); fi
 		[ $down = 5 ] && log "udc: link down 5s (state=$s USBLNKST=$lnk DSTS=$d)"
-		# NOTE: no VBUS detection yet (VBUS forced valid in UTMI): an unplug looks like a
-		# bus suspend (DSTS.USBLNKST=3) and a replug is never noticed. Toggling
-		# soft_connect does not help (PHY in L2). Needs the TCPC (max77759) for VBUS/role.
+		# (with the TCPC + PHY orientation switch an unplug now shows as "not attached")
 		if [ $down -ge 600 ]; then
 			dump "link down 600s: DWC3 GCTL GUSB2PHYCFG DCTL DSTS GSTS" "/lynx/rd32 0x1121c110 0x1121c200 0x1121c704 0x1121c70c 0x1121c118"
 			dump "link down 600s: PHY +04 +20 +50 +54 +58" "/lynx/rd32 0x11200004 0x11200020 0x11200050 0x11200054 0x11200058"
@@ -132,7 +151,7 @@ if [ "$st" = configured ]; then
 	# interactive shell on ttyGS0 (host: picocom /dev/ttyACM0); respawn on exit
 	log "starting shell on /dev/ttyGS0"
 	while true; do
-		setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'
+		setsid sh -c "exec $SHELLCMD </dev/ttyGS0 >/dev/ttyGS0 2>&1"
 		sleep 1
 	done
 fi
