@@ -11,10 +11,10 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..6a3db2213
+index 000000000..bd7155ad7
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,357 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Google Pixel 7a (lynx)
@@ -257,17 +257,22 @@ index 000000000..6a3db2213
 +	clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB31DRD_REF_CLK_40>;
 +	clock-names = "ref";
 +	/*
-+	 * DEV stage 1g-a: still peripheral-only. "usb-role-switch" is set only so
-+	 * that dwc3_get_extcon() returns early: without it, it follows the PHY
-+	 * graph port (orientation switch) to the connector and defers forever
-+	 * ("failed to get extcon"). In peripheral mode dwc3 does not use the
-+	 * property otherwise. OTG + real role switch (1g-b) failed with
-+	 * "IRQ index 0 not found" / "failed to initialize peripheral": TODO.
++	 * DEV stage 1g-b-1: real role switch driven by TCPM through the
++	 * connector's HS port (port@0). The connector is data-role "device",
++	 * so TCPM only ever selects device or none; host needs VBUS from the
++	 * MAX77759 OTG boost (P3).
 +	 */
-+	dr_mode = "peripheral";
++	dr_mode = "otg";
 +	usb-role-switch;
++	role-switch-default-mode = "peripheral";
 +	maximum-speed = "high-speed";	/* USB2 only for now: no USB3/DP PHY bring-up */
 +	status = "okay";
++
++	port {
++		usbdrd31_dwc3_role_switch: endpoint {
++			remote-endpoint = <&usbc0_role_sw>;
++		};
++	};
 +};
 +
 +/* USI13 in I2C mode: bus of the MAX77759 TCPC (0x25), per downstream gs201-common-typec.dtsi */
@@ -282,8 +287,8 @@ index 000000000..6a3db2213
 +	/*
 +	 * MAX77759 TCPC (VENDOR_ID 0x0b6a, PRODUCT_ID 0x7759 read on lynx).
 +	 * DEV stage 1f/1g: sink-only, data device-only, PD disabled, no vbus-supply
-+	 * (never sources VBUS). Linked to the PHY orientation switch (1g-a); no
-+	 * dwc3 role switch yet (1g-b).
++	 * (never sources VBUS). port@0 -> dwc3 role switch (1g-b-1),
++	 * port@1 -> PHY orientation switch (1g-a).
 +	 * IRQ: gpa9-7, active low (downstream usbpd,usbpd_int).
 +	 */
 +	maxtcpci: usb-typec@25 {
@@ -306,8 +311,18 @@ index 000000000..6a3db2213
 +				#address-cells = <1>;
 +				#size-cells = <0>;
 +
++				/* HS data: dwc3 role switch */
 +				port@0 {
 +					reg = <0>;
++
++					usbc0_role_sw: endpoint {
++						remote-endpoint = <&usbdrd31_dwc3_role_switch>;
++					};
++				};
++
++				/* SS lanes: PHY orientation switch */
++				port@1 {
++					reg = <1>;
 +
 +					usbc0_orien_sw: endpoint {
 +						remote-endpoint = <&usbdrd31_phy_orien_switch>;
@@ -315,6 +330,17 @@ index 000000000..6a3db2213
 +				};
 +			};
 +		};
++	};
++
++	/*
++	 * MAX77759 fuel gauge (ModelGauge m5, DevName 0x6200), DEV stage 3a-2:
++	 * read-only power_supply. RSense 5 mOhm (downstream maxim,rsense-default
++	 * = <500> in 10 uOhm units). FG_INT_L is gpa9-3, not used yet.
++	 */
++	fuel-gauge@36 {
++		compatible = "maxim,max77759-fg";
++		reg = <0x36>;
++		maxim,rsense-microohm = <5000>;
 +	};
 +};
 +
@@ -348,10 +374,10 @@ index 000000000..6a3db2213
 +};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..0eda1da1b
+index 000000000..6dbc33c43
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,575 @@
+@@ -0,0 +1,577 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -677,11 +703,13 @@ index 000000000..0eda1da1b
 +			 * GPIO_ALIVE. Bank layout (pins, 0x20 stride, EINT offsets) matches gs101,
 +			 * verified on lynx: gpa9 CON 0xf00000f0 (pin 7 = EINT, TCPC IRQ),
 +			 * EINT_CON/MASK/PEND of gpa9 at +0x718/+0x918/+0xa18. IRQs are the gs201
-+			 * ones (downstream IRQ_ALIVE_EINTn). DEV: gs101 compatible, no pclk yet
-+			 * (CMU_APM not described), alias pinctrl0 selects the ALIVE bank table.
++			 * ones (downstream IRQ_ALIVE_EINTn). DEV: gs101 compatible, alias
++			 * pinctrl0 selects the ALIVE bank table.
 +			 */
 +			compatible = "google,gs101-pinctrl";
 +			reg = <0x180d0000 0x1000>;
++			clocks = <&cmu_apm CLK_GOUT_BLK_APM_UID_APBIF_GPIO_ALIVE_IPCLKPORT_PCLK>;
++			clock-names = "pclk";
 +
 +			wakeup-interrupt-controller {
 +				compatible = "google,gs101-wakeup-eint",
@@ -1772,6 +1800,132 @@ index f2c2e744e..29ad14045 100644
 +extern const struct samsung_ufs_phy_drvdata tensor_gs201_ufs_phy;
  
  #endif /* _PHY_SAMSUNG_UFS_ */
+diff --git a/drivers/power/supply/max1720x_battery.c b/drivers/power/supply/max1720x_battery.c
+index 4686b871b..ea311be51 100644
+--- a/drivers/power/supply/max1720x_battery.c
++++ b/drivers/power/supply/max1720x_battery.c
+@@ -10,8 +10,10 @@
+ #include <linux/bitfield.h>
+ #include <linux/i2c.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/nvmem-provider.h>
+ #include <linux/power_supply.h>
++#include <linux/property.h>
+ #include <linux/regmap.h>
+ 
+ #include <linux/unaligned.h>
+@@ -37,6 +39,7 @@
+ #define MAX172XX_REPCAP			0x05	/* Average capacity */
+ #define MAX172XX_REPSOC			0x06	/* Percentage of charge */
+ #define MAX172XX_TEMP			0x08	/* Temperature */
++#define MAX172XX_VCELL			0x09	/* Cell voltage, 78.125 uV/LSB */
+ #define MAX172XX_CURRENT		0x0A	/* Actual current */
+ #define MAX172XX_AVG_CURRENT		0x0B	/* Average current */
+ #define MAX172XX_FULL_CAP		0x10	/* Calculated full capacity */
+@@ -58,10 +61,30 @@ static const char *const max1720x_manufacturer = "Maxim Integrated";
+ static const char *const max17201_model = "MAX17201";
+ static const char *const max17205_model = "MAX17205";
+ 
++/*
++ * DEV(lynx): the MAX77759 fuel gauge is a ModelGauge m5 core without the
++ * MAX1720x NV memory (no ancillary 0x0b device): RSense comes from DT and
++ * the pack voltage register (Batt, 0xDA) is replaced by VCell.
++ */
++struct max1720x_variant {
++	bool has_nvmem;
++	const char *model;
++};
++
++static const struct max1720x_variant max17201_variant = {
++	.has_nvmem = true,
++};
++
++static const struct max1720x_variant max77759_fg_variant = {
++	.has_nvmem = false,
++	.model = "MAX77759",
++};
++
+ struct max1720x_device_info {
+ 	struct regmap *regmap;
+ 	struct regmap *regmap_nv;
+ 	struct i2c_client *ancillary;
++	const struct max1720x_variant *variant;
+ 	int rsense;
+ };
+ 
+@@ -390,6 +413,12 @@ static int max1720x_battery_get_property(struct power_supply *psy,
+ 		val->intval = max172xx_percent_to_ps(reg_val);
+ 		break;
+ 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
++		if (!info->variant->has_nvmem) {
++			/* VCell: 78.125 uV/LSB */
++			ret = regmap_read(info->regmap, MAX172XX_VCELL, &reg_val);
++			val->intval = reg_val * 625 / 8;
++			break;
++		}
+ 		ret = regmap_read(info->regmap, MAX172XX_BATT, &reg_val);
+ 		val->intval = max172xx_voltage_to_ps(reg_val);
+ 		break;
+@@ -426,6 +455,10 @@ static int max1720x_battery_get_property(struct power_supply *psy,
+ 		val->intval = max172xx_capacity_to_ps(reg_val, info);
+ 		break;
+ 	case POWER_SUPPLY_PROP_MODEL_NAME:
++		if (info->variant->model) {
++			val->strval = info->variant->model;
++			break;
++		}
+ 		ret = regmap_read(info->regmap, MAX172XX_DEV_NAME, &reg_val);
+ 		if (ret)
+ 			return ret;
+@@ -593,18 +626,33 @@ static int max1720x_probe(struct i2c_client *client)
+ 	if (!info)
+ 		return -ENOMEM;
+ 
++	info->variant = of_device_get_match_data(dev);
++	if (!info->variant)
++		info->variant = &max17201_variant;
++
+ 	psy_cfg.drv_data = info;
+ 	psy_cfg.fwnode = dev_fwnode(dev);
+-	psy_cfg.attr_grp = max1720x_groups;
++	/* temp_ain1/2/int read the NV memory */
++	if (info->variant->has_nvmem)
++		psy_cfg.attr_grp = max1720x_groups;
+ 	i2c_set_clientdata(client, info);
+ 	info->regmap = devm_regmap_init_i2c(client, &max1720x_regmap_cfg);
+ 	if (IS_ERR(info->regmap))
+ 		return dev_err_probe(dev, PTR_ERR(info->regmap),
+ 				     "regmap initialization failed\n");
+ 
+-	ret = max1720x_probe_nvmem(client, info);
+-	if (ret)
+-		return dev_err_probe(dev, ret, "Failed to probe nvmem\n");
++	if (info->variant->has_nvmem) {
++		ret = max1720x_probe_nvmem(client, info);
++		if (ret)
++			return dev_err_probe(dev, ret, "Failed to probe nvmem\n");
++	} else {
++		u32 rsense_uohm;
++
++		ret = device_property_read_u32(dev, "maxim,rsense-microohm", &rsense_uohm);
++		if (ret || rsense_uohm < 10)
++			return dev_err_probe(dev, -EINVAL, "missing maxim,rsense-microohm\n");
++		info->rsense = rsense_uohm / 10;	/* driver unit: 10 uOhm */
++	}
+ 
+ 	bat = devm_power_supply_register(dev, &max1720x_bat_desc, &psy_cfg);
+ 	if (IS_ERR(bat))
+@@ -615,7 +663,8 @@ static int max1720x_probe(struct i2c_client *client)
+ }
+ 
+ static const struct of_device_id max1720x_of_match[] = {
+-	{ .compatible = "maxim,max17201" },
++	{ .compatible = "maxim,max17201", .data = &max17201_variant },
++	{ .compatible = "maxim,max77759-fg", .data = &max77759_fg_variant },
+ 	{}
+ };
+ MODULE_DEVICE_TABLE(of, max1720x_of_match);
 diff --git a/drivers/soc/samsung/Makefile b/drivers/soc/samsung/Makefile
 index 636a76260..f71d91fb0 100644
 --- a/drivers/soc/samsung/Makefile

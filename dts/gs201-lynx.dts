@@ -314,6 +314,17 @@
 			};
 		};
 	};
+
+	/*
+	 * MAX77759 fuel gauge (ModelGauge m5, DevName 0x6200), DEV stage 3a-2:
+	 * read-only power_supply. RSense 5 mOhm (downstream maxim,rsense-default
+	 * = <500> in 10 uOhm units). FG_INT_L is gpa9-3, not used yet.
+	 */
+	fuel-gauge@36 {
+		compatible = "maxim,max77759-fg";
+		reg = <0x36>;
+		maxim,rsense-microohm = <5000>;
+	};
 };
 
 /*
