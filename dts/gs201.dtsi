@@ -26,6 +26,39 @@
 	 * On lynx GPA1_DAT (0x180d0024) reads 0, so 24.576 MHz, like gs101. Verified:
 	 * PLL_SHARED0 M=347 P=4 S=0 gives 2132 MHz only with 24.576 MHz.
 	 */
+	/*
+	 * ALIVE PLL outputs feeding CMU_APM (MUX_CLKCMU_APM_FUNCSRC). Not modelled
+	 * yet: fixed clocks with the CAL-IF FIXEDRATE values (div2 394 MHz, div16
+	 * 50 MHz; div4/div8 derived). CMU_APM currently selects div2.
+	 */
+	alv_div2_apm_pll: clock-alv-div2 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <394000000>;
+		clock-output-names = "fout_alv_div2_apm_pll";
+	};
+
+	alv_div4_apm_pll: clock-alv-div4 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <197000000>;
+		clock-output-names = "fout_alv_div4_apm_pll";
+	};
+
+	alv_div8_apm_pll: clock-alv-div8 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <98500000>;
+		clock-output-names = "fout_alv_div8_apm_pll";
+	};
+
+	alv_div16_apm_pll: clock-alv-div16 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <50000000>;
+		clock-output-names = "fout_alv_div16_apm_pll";
+	};
+
 	ext_24_5m: clock-1 {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
@@ -147,6 +180,15 @@
 
 	/* ect node is required to be present by bootloader (as on gs101) */
 	ect {
+	};
+
+	firmware {
+		/* DEV stage 2b: ACPM IPC (APM firmware), read-only probe */
+		acpm_ipc: power-management {
+			compatible = "google,gs201-acpm-ipc";
+			mboxes = <&ap2apm_mailbox>;
+			shmem = <&apm_sram>;
+		};
 	};
 
 	psci {
@@ -399,6 +441,34 @@
 			compatible = "google,gs101-peric1-sysreg", "syscon";
 			reg = <0x10c20000 0x10000>;
 			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_SYSREG_PERIC1_IPCLKPORT_PCLK>;
+		};
+
+		cmu_apm: clock-controller@18000000 {
+			/* DEV stage 1: registered read-only */
+			compatible = "google,gs201-cmu-apm";
+			reg = <0x18000000 0x10000>;
+			#clock-cells = <1>;
+
+			clocks = <&ext_24_5m>, <&alv_div2_apm_pll>, <&alv_div4_apm_pll>,
+				 <&alv_div8_apm_pll>, <&alv_div16_apm_pll>;
+			clock-names = "oscclk", "alv_div2", "alv_div4", "alv_div8", "alv_div16";
+		};
+
+		ap2apm_mailbox: mailbox@18210000 {
+			compatible = "google,gs201-mbox", "google,gs101-mbox";
+			reg = <0x18210000 0x1000>;
+			clocks = <&cmu_apm CLK_GOUT_BLK_APM_UID_MAILBOX_APM_AP_IPCLKPORT_PCLK>;
+			clock-names = "pclk";
+			interrupts = <GIC_SPI 78 IRQ_TYPE_LEVEL_HIGH 0>;
+			#mbox-cells = <0>;
+		};
+
+		apm_sram: sram@18500000 {
+			compatible = "mmio-sram";
+			reg = <0x18500000 0x48000>;
+			ranges = <0x0 0x18500000 0x48000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
 		};
 
 		sysreg_hsi2: syscon@14420000 {

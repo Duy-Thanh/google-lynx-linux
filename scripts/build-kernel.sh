@@ -68,6 +68,16 @@ fi
 
 mkdir -p "$OUT"
 [ -f "$OUT/.config" ] || kmake "$DEFCONFIG"
+# always apply the lynx fragment (a stale .config silently drops new options)
+FRAG="$(dirname "$0")/../configs/lynx.config"
+if [ -f "$FRAG" ]; then
+	ARCH=arm64 "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$OUT" "$OUT/.config" "$FRAG" >/dev/null
+	kmake olddefconfig
+	# fail loudly if a fragment option did not survive olddefconfig
+	grep -E '^(CONFIG_[A-Z0-9_]+=.*|# CONFIG_[A-Z0-9_]+ is not set)$' "$FRAG" | while read -r l; do
+		grep -qxF "$l" "$OUT/.config" || echo "WARNING: config not applied: $l" >&2
+	done
+fi
 # dtbs first: the DEV built-in DTB (dev-lynx-dtb.S) .incbin's gs201-lynx.dtb
 kmake dtbs
 # dev-lynx-dtb.o only .incbin's the dtb; make it follow the dtb just built

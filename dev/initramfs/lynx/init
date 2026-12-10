@@ -104,7 +104,8 @@ if [ "$st" = configured ]; then
 			sleep 2; i=$((i + 1))
 		done
 		if mountpoint -q /newroot; then
-			for m in proc sys dev dev/pts; do mkdir -p /newroot/$m; mount --bind /$m /newroot/$m; done
+			# /lynx too: rd32, i2crd and the initramfs busybox stay usable in the NFS root
+			for m in proc sys dev dev/pts lynx; do mkdir -p /newroot/$m; mount --bind /$m /newroot/$m; done
 			SHELLCMD="chroot /newroot /bin/sh -l"
 			# basic setup the chroot does not get from an init system:
 			# hostname, default route + DNS via the host (NAT), and the time.
@@ -112,12 +113,16 @@ if [ "$st" = configured ]; then
 			route add default gw ${NFSROOT%%:*} 2>/dev/null
 			grep -q nameserver /newroot/etc/resolv.conf 2>/dev/null || \
 				echo "nameserver 1.1.1.1" > /newroot/etc/resolv.conf
-			# no RTC driver yet: the clock starts at 1970 and TLS rejects every
-			# certificate. Take the time from the NFS server: a file created on
-			# the export gets the server's mtime.
-			touch /newroot/.lynx-time && \
-				date -s "@$(stat -c %Y /newroot/.lynx-time)" >/dev/null && \
-				rm -f /newroot/.lynx-time
+			# The kernel sets the clock from the S2MPG12 RTC (RTC_HCTOSYS). If
+			# that failed the clock is still at 1970 and TLS rejects every
+			# certificate: fall back to the NFS server's time (a file created on
+			# the export gets the server's mtime).
+			if [ "$(date -u +%Y)" -lt 2020 ]; then
+				log "no RTC time, using NFS server time"
+				touch /newroot/.lynx-time && \
+					date -s "@$(stat -c %Y /newroot/.lynx-time)" >/dev/null && \
+					rm -f /newroot/.lynx-time
+			fi
 			log "nfsroot setup: host $(hostname), time $(date -u '+%F %T') UTC"
 			log "nfsroot $NFSROOT mounted after $((i * 2))s, shells run in it"
 		else

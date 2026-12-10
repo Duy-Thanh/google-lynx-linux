@@ -11,10 +11,10 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..e44503832
+index 000000000..17aed3dcb
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
-@@ -0,0 +1,319 @@
+@@ -0,0 +1,330 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Google Pixel 7a (lynx)
@@ -40,8 +40,11 @@ index 000000000..e44503832
 +
 +	chosen {
 +		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
-+		/* add ufs_exynos.dev_probe=0 to skip UFS at boot if it ever breaks again */
-+	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init";
++		/*
++	 * add ufs_exynos.dev_probe=0 to skip UFS at boot if it ever breaks again;
++	 * lynx.nfsroot: /lynx/init mounts it over NCM and chroots the shells into it
++	 */
++	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init lynx.nfsroot=10.15.19.1:/srv/lynx";
 +	};
 +
 +	/* 8 GiB LPDDR5: 0x80000000-0xffffffff and 0x880000000-0x9ffffffff */
@@ -334,12 +337,20 @@ index 000000000..e44503832
 +&ufs_0_phy {
 +	status = "okay";
 +};
++
++/* DEV stage 2c: S2MPG12 main PMIC via ACPM ch 2, probe-only (reads CHIPID) */
++&acpm_ipc {
++	pmic {
++		compatible = "samsung,s2mpg12-pmic";
++		interrupts-extended = <&gpa0 6 IRQ_TYPE_LEVEL_LOW>;
++	};
++};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..c7ec508c8
+index 000000000..0eda1da1b
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,505 @@
+@@ -0,0 +1,575 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -368,6 +379,39 @@ index 000000000..c7ec508c8
 +	 * On lynx GPA1_DAT (0x180d0024) reads 0, so 24.576 MHz, like gs101. Verified:
 +	 * PLL_SHARED0 M=347 P=4 S=0 gives 2132 MHz only with 24.576 MHz.
 +	 */
++	/*
++	 * ALIVE PLL outputs feeding CMU_APM (MUX_CLKCMU_APM_FUNCSRC). Not modelled
++	 * yet: fixed clocks with the CAL-IF FIXEDRATE values (div2 394 MHz, div16
++	 * 50 MHz; div4/div8 derived). CMU_APM currently selects div2.
++	 */
++	alv_div2_apm_pll: clock-alv-div2 {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <394000000>;
++		clock-output-names = "fout_alv_div2_apm_pll";
++	};
++
++	alv_div4_apm_pll: clock-alv-div4 {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <197000000>;
++		clock-output-names = "fout_alv_div4_apm_pll";
++	};
++
++	alv_div8_apm_pll: clock-alv-div8 {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <98500000>;
++		clock-output-names = "fout_alv_div8_apm_pll";
++	};
++
++	alv_div16_apm_pll: clock-alv-div16 {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <50000000>;
++		clock-output-names = "fout_alv_div16_apm_pll";
++	};
++
 +	ext_24_5m: clock-1 {
 +		compatible = "fixed-clock";
 +		#clock-cells = <0>;
@@ -489,6 +533,15 @@ index 000000000..c7ec508c8
 +
 +	/* ect node is required to be present by bootloader (as on gs101) */
 +	ect {
++	};
++
++	firmware {
++		/* DEV stage 2b: ACPM IPC (APM firmware), read-only probe */
++		acpm_ipc: power-management {
++			compatible = "google,gs201-acpm-ipc";
++			mboxes = <&ap2apm_mailbox>;
++			shmem = <&apm_sram>;
++		};
 +	};
 +
 +	psci {
@@ -741,6 +794,34 @@ index 000000000..c7ec508c8
 +			compatible = "google,gs101-peric1-sysreg", "syscon";
 +			reg = <0x10c20000 0x10000>;
 +			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_SYSREG_PERIC1_IPCLKPORT_PCLK>;
++		};
++
++		cmu_apm: clock-controller@18000000 {
++			/* DEV stage 1: registered read-only */
++			compatible = "google,gs201-cmu-apm";
++			reg = <0x18000000 0x10000>;
++			#clock-cells = <1>;
++
++			clocks = <&ext_24_5m>, <&alv_div2_apm_pll>, <&alv_div4_apm_pll>,
++				 <&alv_div8_apm_pll>, <&alv_div16_apm_pll>;
++			clock-names = "oscclk", "alv_div2", "alv_div4", "alv_div8", "alv_div16";
++		};
++
++		ap2apm_mailbox: mailbox@18210000 {
++			compatible = "google,gs201-mbox", "google,gs101-mbox";
++			reg = <0x18210000 0x1000>;
++			clocks = <&cmu_apm CLK_GOUT_BLK_APM_UID_MAILBOX_APM_AP_IPCLKPORT_PCLK>;
++			clock-names = "pclk";
++			interrupts = <GIC_SPI 78 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
++		apm_sram: sram@18500000 {
++			compatible = "mmio-sram";
++			reg = <0x18500000 0x48000>;
++			ranges = <0x0 0x18500000 0x48000>;
++			#address-cells = <1>;
++			#size-cells = <1>;
 +		};
 +
 +		sysreg_hsi2: syscon@14420000 {
@@ -1070,6 +1151,304 @@ index da09f467a..bdaaff85e 100644
 -TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
 +// TIMER_OF_DECLARE(exynos4210, "samsung,exynos4210-mct", mct_init_spi);
 +// TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
+diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
+index a575caf87..795127433 100644
+--- a/drivers/firmware/samsung/exynos-acpm.c
++++ b/drivers/firmware/samsung/exynos-acpm.c
+@@ -741,17 +741,20 @@ static int acpm_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, acpm);
+ 
+-	acpm_clk_pdev = platform_device_register_data(dev,
+-						match_data->acpm_clk_dev_name,
+-						PLATFORM_DEVID_NONE, NULL, 0);
+-	if (IS_ERR(acpm_clk_pdev))
+-		return dev_err_probe(dev, PTR_ERR(acpm_clk_pdev),
+-				     "Failed to register ACPM clocks device.\n");
+-
+-	ret = devm_add_action_or_reset(dev, acpm_clk_pdev_unregister,
+-				       acpm_clk_pdev);
+-	if (ret)
+-		return dev_err_probe(dev, ret, "Failed to add devm action.\n");
++	/* DEV(lynx): gs201 has no ACPM DVFS clock device (yet) */
++	if (match_data->acpm_clk_dev_name) {
++		acpm_clk_pdev = platform_device_register_data(dev,
++							match_data->acpm_clk_dev_name,
++							PLATFORM_DEVID_NONE, NULL, 0);
++		if (IS_ERR(acpm_clk_pdev))
++			return dev_err_probe(dev, PTR_ERR(acpm_clk_pdev),
++					     "Failed to register ACPM clocks device.\n");
++
++		ret = devm_add_action_or_reset(dev, acpm_clk_pdev_unregister,
++					       acpm_clk_pdev);
++		if (ret)
++			return dev_err_probe(dev, ret, "Failed to add devm action.\n");
++	}
+ 
+ 	return devm_of_platform_populate(dev);
+ }
+@@ -880,11 +883,20 @@ static const struct acpm_match_data acpm_gs101 = {
+ 	.acpm_clk_dev_name = "gs101-acpm-clk",
+ };
+ 
++/* DEV(lynx): same protocol and initdata base as gs101 (downstream initdata-base 0xA000) */
++static const struct acpm_match_data acpm_gs201 = {
++	.initdata_base = ACPM_GS101_INITDATA_BASE,
++};
++
+ static const struct of_device_id acpm_match[] = {
+ 	{
+ 		.compatible = "google,gs101-acpm-ipc",
+ 		.data = &acpm_gs101,
+ 	},
++	{
++		.compatible = "google,gs201-acpm-ipc",
++		.data = &acpm_gs201,
++	},
+ 	{},
+ };
+ MODULE_DEVICE_TABLE(of, acpm_match);
+diff --git a/drivers/mfd/sec-acpm.c b/drivers/mfd/sec-acpm.c
+index f5e5990f5..756d0a956 100644
+--- a/drivers/mfd/sec-acpm.c
++++ b/drivers/mfd/sec-acpm.c
+@@ -8,8 +8,10 @@
+ 
+ #include <linux/array_size.h>
+ #include <linux/bitops.h>
++#include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/firmware/samsung/exynos-acpm-protocol.h>
++#include <linux/mfd/core.h>
+ #include <linux/mfd/samsung/core.h>
+ #include <linux/mfd/samsung/rtc.h>
+ #include <linux/mfd/samsung/s2mpg10.h>
+@@ -35,6 +37,10 @@ struct sec_pmic_acpm_platform_data {
+ 	const struct regmap_config *regmap_cfg_pmic;
+ 	const struct regmap_config *regmap_cfg_rtc;
+ 	const struct regmap_config *regmap_cfg_meter;
++
++	/* DEV(lynx): probe-only, read CHIPID over ACPM, no sub-devices/IRQ */
++	bool dev_probe_only;
++	unsigned int chipid_reg;
+ };
+ 
+ static const struct regmap_range s2mpg10_common_registers[] = {
+@@ -474,6 +480,141 @@ static struct regmap *sec_pmic_acpm_regmap_init(struct device *dev,
+ 	return regmap;
+ }
+ 
++/*
++ * DEV(lynx): read the RTC once. The time registers are a buffer: RUDR
++ * (self-clearing, same latch Android uses for every read) copies the live
++ * counter into it. We dump the buffer before and after, and only set RUDR
++ * when no other UPDATE bit is pending.
++ */
++static void sec_pmic_acpm_dev_rtc(struct device *dev,
++				  const struct sec_pmic_acpm_platform_data *pdata,
++				  struct sec_pmic_acpm_shared_bus_context *shared_ctx)
++{
++	struct regmap *rtc;
++	unsigned int ctrl, upd;
++	u8 t[7];
++	int ret, i;
++
++	/* attached: rtc-s5m finds it via dev_get_regmap(parent, "rtc") */
++	rtc = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_RTC,
++					pdata->regmap_cfg_rtc, true);
++	if (IS_ERR(rtc))
++		return;
++
++	ret = regmap_read(rtc, S2MPG10_RTC_CTRL, &ctrl);
++	ret = ret ?: regmap_read(rtc, S2MPG10_RTC_UPDATE, &upd);
++	if (ret) {
++		dev_err(dev, "LYNX: RTC ctrl/update read failed: %d\n", ret);
++		return;
++	}
++	dev_info(dev, "LYNX: RTC CTRL=0x%02x UPDATE=0x%02x\n", ctrl, upd);
++
++	for (i = 0; i < 2; i++) {
++		if (i == 1) {
++			if (upd & ~S2MPS_RTC_RUDR_MASK & 0xff) {
++				dev_warn(dev, "LYNX: RTC UPDATE busy, skip RUDR\n");
++				return;
++			}
++			ret = regmap_write(rtc, S2MPG10_RTC_UPDATE, upd | S2MPS_RTC_RUDR_MASK);
++			if (ret) {
++				dev_err(dev, "LYNX: RUDR failed: %d\n", ret);
++				return;
++			}
++			usleep_range(1000, 2000);
++		}
++		ret = regmap_bulk_read(rtc, S2MPG10_RTC_SEC, t, ARRAY_SIZE(t));
++		if (ret) {
++			dev_err(dev, "LYNX: RTC time read failed: %d\n", ret);
++			return;
++		}
++		dev_info(dev, "LYNX: RTC %s raw %7ph -> 20%02u-%02u-%02u %02u:%02u:%02u (24h=%d)\n",
++			 i ? "latched" : "buffer", t,
++			 t[6] & 0x7f, t[5] & 0x0f, t[4] & 0x1f,
++			 t[2] & ((ctrl & MODEL24_MASK) ? 0x1f : 0x0f), t[1] & 0x7f, t[0] & 0x7f,
++			 !!(ctrl & MODEL24_MASK));
++	}
++}
++
++/*
++ * DEV(lynx): dump the S2MPG12 PMIC-block configuration ABL left behind
++ * (buck/LDO CTRL and OUT registers). Pure reads; INT1..INT5 (0x00-0x04,
++ * read-to-clear) and their masks are skipped.
++ */
++static void sec_pmic_acpm_dev_pmic_dump(struct device *dev,
++					struct sec_pmic_acpm_shared_bus_context *shared_ctx)
++{
++	static const struct { u8 start, end; } ranges[] = {
++		{ 0x0a, 0x4f },	/* STATUS, PWRON/OFFSRC, PM_CTRL, B1M..B10M CTRL/OUT1, L1M..L28M, LDO_CTRL */
++		{ 0xc0, 0xdf },	/* B1M..B10M OUT2, L11M..L22M CTRL2 */
++	};
++	static const struct regmap_config cfg = {
++		.name = "pmic-dump",
++		.reg_bits = ACPM_ADDR_BITS,
++		.val_bits = 8,
++		.max_register = 0xff,
++		.cache_type = REGCACHE_NONE,
++	};
++	struct regmap *pm;
++	u8 buf[16];
++	int r, i, n, ret;
++
++	pm = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_PMIC, &cfg, false);
++	if (IS_ERR(pm))
++		return;
++
++	for (r = 0; r < ARRAY_SIZE(ranges); r++) {
++		for (i = ranges[r].start; i <= ranges[r].end; i += n) {
++			n = min_t(int, 16 - (i & 0xf), ranges[r].end - i + 1);
++			ret = regmap_bulk_read(pm, i, buf, n);
++			if (ret) {
++				dev_err(dev, "LYNX: PMIC[0x%02x] read failed: %d\n", i, ret);
++				return;
++			}
++			dev_info(dev, "LYNX: PMIC[0x%02x] %*ph\n", i, n, buf);
++		}
++	}
++}
++
++static int sec_pmic_acpm_dev_probe(struct device *dev,
++				   const struct sec_pmic_acpm_platform_data *pdata,
++				   struct sec_pmic_acpm_shared_bus_context *shared_ctx)
++{
++	struct regmap *regmap_common;
++	unsigned int val;
++	int ret;
++
++	regmap_common = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_COMMON,
++						  pdata->regmap_cfg_common, false);
++	if (IS_ERR(regmap_common))
++		return PTR_ERR(regmap_common);
++
++	ret = regmap_read(regmap_common, pdata->chipid_reg, &val);
++	if (ret)
++		return dev_err_probe(dev, ret, "LYNX: CHIPID read failed\n");
++
++	dev_info(dev, "LYNX: COMMON[0x%02x] CHIPID = 0x%02x\n", pdata->chipid_reg, val);
++
++	sec_pmic_acpm_dev_pmic_dump(dev, shared_ctx);
++
++	if (pdata->regmap_cfg_rtc) {
++		static const struct mfd_cell rtc_cell = { .name = "s2mpg10-rtc", };
++
++		sec_pmic_acpm_dev_rtc(dev, pdata, shared_ctx);
++
++		/*
++		 * rtc-s5m in S2MPG10 mode (same RTC block). No "alarm" IRQ
++		 * resource: the alarm feature stays off and the parent's
++		 * sec_pmic_dev (NULL here) is never touched.
++		 */
++		ret = devm_mfd_add_devices(dev, PLATFORM_DEVID_NONE, &rtc_cell, 1,
++					   NULL, 0, NULL);
++		if (ret)
++			dev_err(dev, "LYNX: rtc cell add failed: %d\n", ret);
++	}
++
++	return 0;
++}
++
+ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+ {
+ 	struct regmap *regmap_common, *regmap_pmic, *regmap;
+@@ -491,10 +632,6 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+ 	if (IS_ERR(acpm))
+ 		return dev_err_probe(dev, PTR_ERR(acpm), "failed to get acpm\n");
+ 
+-	irq = platform_get_irq(pdev, 0);
+-	if (irq < 0)
+-		return irq;
+-
+ 	shared_ctx = devm_kzalloc_obj(dev, *shared_ctx);
+ 	if (!shared_ctx)
+ 		return -ENOMEM;
+@@ -503,6 +640,13 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+ 	shared_ctx->acpm_chan_id = pdata->acpm_chan_id;
+ 	shared_ctx->speedy_channel = pdata->speedy_channel;
+ 
++	if (pdata->dev_probe_only)
++		return sec_pmic_acpm_dev_probe(dev, pdata, shared_ctx);
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++
+ 	regmap_common = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_COMMON,
+ 						  pdata->regmap_cfg_common, true);
+ 	if (IS_ERR(regmap_common))
+@@ -537,9 +681,39 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+ 
+ static void sec_pmic_acpm_shutdown(struct platform_device *pdev)
+ {
++	/* DEV(lynx): probe-only devices have no sec_pmic_dev drvdata */
++	if (!dev_get_drvdata(&pdev->dev))
++		return;
+ 	sec_pmic_shutdown(&pdev->dev);
+ }
+ 
++/* DEV(lynx): S2MPG12 (gs201 main PMIC). COMMON block differs from S2MPG10. */
++static const struct regmap_config s2mpg12_regmap_config_common = {
++	.name = "common",
++	.reg_bits = ACPM_ADDR_BITS,
++	.val_bits = 8,
++	.max_register = 0xff,
++	.cache_type = REGCACHE_NONE,
++};
++
++/* DEV(lynx): S2MPG12 RTC block is register-compatible with S2MPG10 */
++static const struct regmap_config s2mpg12_regmap_config_rtc = {
++	.name = "rtc",
++	.reg_bits = ACPM_ADDR_BITS,
++	.val_bits = 8,
++	.max_register = S2MPG10_RTC_OSC_CTRL,
++	.cache_type = REGCACHE_NONE,
++};
++
++static const struct sec_pmic_acpm_platform_data s2mpg12_data = {
++	.acpm_chan_id = 2,
++	.speedy_channel = 0,
++	.regmap_cfg_common = &s2mpg12_regmap_config_common,
++	.regmap_cfg_rtc = &s2mpg12_regmap_config_rtc,
++	.dev_probe_only = true,
++	.chipid_reg = 0x0b,
++};
++
+ static const struct sec_pmic_acpm_platform_data s2mpg10_data = {
+ 	.device_type = S2MPG10,
+ 	.acpm_chan_id = 2,
+@@ -562,6 +736,7 @@ static const struct sec_pmic_acpm_platform_data s2mpg11_data = {
+ static const struct of_device_id sec_pmic_acpm_of_match[] = {
+ 	{ .compatible = "samsung,s2mpg10-pmic", .data = &s2mpg10_data, },
+ 	{ .compatible = "samsung,s2mpg11-pmic", .data = &s2mpg11_data, },
++	{ .compatible = "samsung,s2mpg12-pmic", .data = &s2mpg12_data, },
+ 	{ },
+ };
+ MODULE_DEVICE_TABLE(of, sec_pmic_acpm_of_match);
 diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
 index 73fad5709..412d4b2aa 100644
 --- a/drivers/phy/samsung/phy-exynos5-usbdrd.c

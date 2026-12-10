@@ -5,7 +5,7 @@
  * DRAFT, generated from the downstream CAL-IF tables by scripts/calif2clk.py
  * (google-lynx-linux) and modelled on clk-gs101.c.
  *
- * DEV stage 1: CMU_TOP, CMU_HSI0, CMU_HSI2 and CMU_PERIC1, registered read-only: no clk_regs (so
+ * DEV stage 1: CMU_TOP, CMU_APM, CMU_HSI0, CMU_HSI2 and CMU_PERIC1, registered read-only: no clk_regs (so
  * exynos_arm64_init_clocks() writes nothing), no automatic clock gating and
  * no bus clock enable (CLK_OF_DECLARE, no .clk_name).
  */
@@ -21,6 +21,7 @@
 
 /* NOTE: Must be equal to the last clock ID increased by one */
 #define CLKS_NR_TOP	(CLK_GOUT_CLKCMU_AUR_AURCTL + 1)
+#define CLKS_NR_APM	(CLK_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_GREBE_DBGCORE_IPCLKPORT_CLK + 1)
 #define CLKS_NR_HSI0	(CLK_CLK_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB31DRD_SUSPEND_CLK_26 + 1)
 #define CLKS_NR_HSI2	(CLK_CLK_BLK_HSI2_UID_RSTNSYNC_CLK_HSI2_NOC_LH_IPCLKPORT_CLK + 1)
 #define CLKS_NR_PERIC1	(CLK_CLK_BLK_PERIC1_UID_RSTNSYNC_CLK_PERIC1_USI16_USI_IPCLKPORT_CLK + 1)
@@ -1565,3 +1566,322 @@ static void __init gs201_cmu_hsi2_init(struct device_node *np)
 
 CLK_OF_DECLARE(gs201_cmu_hsi2, "google,gs201-cmu-hsi2",
 	       gs201_cmu_hsi2_init);
+
+/* ---- CMU_APM ----------------------------------------------------------- */
+
+/* Register Offset definitions for CMU_APM (0x18000000) */
+#define CLK_CON_MUX_MUX_CLKCMU_APM_FUNC                                                    0x1000
+#define CLK_CON_MUX_MUX_CLKCMU_APM_FUNCSRC                                                 0x1004
+#define CLK_CON_DIV_DIV_CLK_APM_BOOST                                                      0x1800
+#define CLK_CON_DIV_DIV_CLK_APM_I3C_PMIC                                                   0x1804
+#define CLK_CON_DIV_DIV_CLK_APM_NOC_LH                                                     0x1808
+#define CLK_CON_DIV_DIV_CLK_APM_USI0_UART                                                  0x180c
+#define CLK_CON_DIV_DIV_CLK_APM_USI0_USI                                                   0x1810
+#define CLK_CON_DIV_DIV_CLK_APM_USI1_UART                                                  0x1814
+#define CLK_CON_GAT_CLK_BLK_APM_UID_APBIF_INTCOMB_VGPIO2APM_IPCLKPORT_PCLK                 0x2000
+#define CLK_CON_GAT_CLK_BLK_APM_UID_APBIF_INTCOMB_VGPIO2AP_IPCLKPORT_PCLK                  0x2004
+#define CLK_CON_GAT_CLK_BLK_APM_UID_APBIF_INTCOMB_VGPIO2PMU_IPCLKPORT_PCLK                 0x2008
+#define CLK_CON_GAT_CLK_BLK_APM_UID_APM_CMU_APM_IPCLKPORT_PCLK                             0x200c
+#define CLK_CON_GAT_CLK_BLK_APM_UID_APM_I3C_PMIC_IPCLKPORT_I_PCLK                          0x2010
+#define CLK_CON_GAT_CLK_BLK_APM_UID_APM_I3C_PMIC_IPCLKPORT_I_SCLK                          0x2014
+#define CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_MI_LG_DBGCORE_CD_IPCLKPORT_I_CLK                0x2018
+#define CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_MI_LG_SCAN2DRAM_CD_IPCLKPORT_I_CLK              0x201c
+#define CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_MI_LP0_AOC_CU_IPCLKPORT_I_CLK                   0x2020
+#define CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_MI_P_ALIVE_CU_IPCLKPORT_I_CLK                   0x2024
+#define CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_SI_LG_DBGCORE_CD_IPCLKPORT_I_CLK                0x2028
+#define CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_SI_LG_SCAN2DRAM_CD_IPCLKPORT_I_CLK              0x202c
+#define CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_SI_LP0_AOC_CU_IPCLKPORT_I_CLK                   0x2030
+#define CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_SI_P_ALIVE_CU_IPCLKPORT_I_CLK                   0x2034
+#define CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_APM_AUR_IPCLKPORT_PCLK                         0x2038
+#define CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AOCA32_IPCLKPORT_PCLK                       0x203c
+#define CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AOCF1_IPCLKPORT_PCLK                        0x2040
+#define CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AOCP6_IPCLKPORT_PCLK                        0x2044
+#define CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AUR0_IPCLKPORT_PCLK                         0x2048
+#define CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AUR1_IPCLKPORT_PCLK                         0x204c
+#define CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AUR2_IPCLKPORT_PCLK                         0x2050
+#define CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AUR3_IPCLKPORT_PCLK                         0x2054
+#define CLK_CON_GAT_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_GREBE_DBGCORE_IPCLKPORT_CLK           0x2058
+#define CLK_CON_GAT_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_GREBE_IPCLKPORT_CLK                   0x205c
+#define CLK_CON_GAT_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_I3C_PMIC_IPCLKPORT_CLK                0x2060
+#define CLK_CON_GAT_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_NOC_LH_IPCLKPORT_CLK                  0x2064
+#define CLK_CON_GAT_CLK_BLK_APM_UID_SLH_AXI_MI_LP0_AOC_IPCLKPORT_I_CLK                     0x2068
+#define CLK_CON_GAT_CLK_BLK_APM_UID_SLH_AXI_MI_P_ALIVE_IPCLKPORT_I_CLK                     0x206c
+#define CLK_CON_GAT_CLK_BLK_APM_UID_SLH_AXI_SI_LG_DBGCORE_IPCLKPORT_I_CLK                  0x2070
+#define CLK_CON_GAT_CLK_BLK_APM_UID_SLH_AXI_SI_LG_SCAN2DRAM_IPCLKPORT_I_CLK                0x2074
+#define CLK_CON_GAT_CLK_CMU_BOOST_OPTION1                                                  0x2078
+#define CLK_CON_GAT_CLK_NOCL0_BOOST_OPTION1                                                0x207c
+#define CLK_CON_GAT_CLK_NOCL1B_BOOST_OPTION1                                               0x2080
+#define CLK_CON_GAT_GATE_CLKCMU_APM_FUNC                                                   0x2084
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_GPIO_ALIVE_IPCLKPORT_PCLK                       0x2088
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_GPIO_FAR_ALIVE_IPCLKPORT_PCLK                   0x208c
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_PMU_ALIVE_IPCLKPORT_PCLK                        0x2090
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_RTC_IPCLKPORT_PCLK                              0x2094
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_TRTC_IPCLKPORT_PCLK                             0x2098
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI0_UART_IPCLKPORT_IPCLK                         0x209c
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI0_UART_IPCLKPORT_PCLK                          0x20a0
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI0_USI_IPCLKPORT_IPCLK                          0x20a4
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI0_USI_IPCLKPORT_PCLK                           0x20a8
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_IPCLK                         0x20ac
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_PCLK                          0x20b0
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_D_TZPC_APM_IPCLKPORT_PCLK                             0x20b4
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_GPC_APM_IPCLKPORT_PCLK                                0x20b8
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_GREBEINTEGRATION_IPCLKPORT_HCLK                       0x20bc
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_INTMEM_IPCLKPORT_ACLK                                 0x20c0
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_INTMEM_IPCLKPORT_PCLK                                 0x20c4
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_LH_AXI_MI_IG_SWD_IPCLKPORT_I_CLK                      0x20c8
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_LH_AXI_SI_D_APM_IPCLKPORT_I_CLK                       0x20cc
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_AOC_IPCLKPORT_PCLK                        0x20d0
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_AP_IPCLKPORT_PCLK                         0x20d4
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_GSA_IPCLKPORT_PCLK                        0x20d8
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_SWD_IPCLKPORT_PCLK                        0x20dc
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_TPU_IPCLKPORT_PCLK                        0x20e0
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_AP_DBGCORE_IPCLKPORT_PCLK                     0x20e4
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_PMU_INTR_GEN_IPCLKPORT_PCLK                           0x20e8
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_ROM_CRC32_HOST_IPCLKPORT_ACLK                         0x20ec
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_ROM_CRC32_HOST_IPCLKPORT_PCLK                         0x20f0
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_NOC_IPCLKPORT_CLK                    0x20f4
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_USI0_UART_IPCLKPORT_CLK              0x20f8
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_USI0_USI_IPCLKPORT_CLK               0x20fc
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_USI1_UART_IPCLKPORT_CLK              0x2100
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_SSMT_D_APM_IPCLKPORT_ACLK                             0x2104
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_SSMT_D_APM_IPCLKPORT_PCLK                             0x2108
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_SSMT_LG_DBGCORE_IPCLKPORT_ACLK                        0x210c
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_SSMT_LG_DBGCORE_IPCLKPORT_PCLK                        0x2110
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_SS_DBGCORE_IPCLKPORT_SS_DBGCORE_IPCLKPORT_HCLK        0x2114
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_SYSMMU_D_APM_IPCLKPORT_CLK_S2                         0x2118
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_SYSREG_APM_IPCLKPORT_PCLK                             0x211c
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_APM_IPCLKPORT_ACLK                               0x2120
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_APM_IPCLKPORT_PCLK                               0x2124
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_DBGCORE_IPCLKPORT_ACLK                           0x2128
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_DBGCORE_IPCLKPORT_PCLK                           0x212c
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_IG_SWD_IPCLKPORT_ACLK                            0x2130
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_IG_SWD_IPCLKPORT_PCLK                            0x2134
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_LP0_AOC_IPCLKPORT_ACLK                           0x2138
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_LP0_AOC_IPCLKPORT_PCLK                           0x213c
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_P_ALIVE_IPCLKPORT_ACLK                           0x2140
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_P_ALIVE_IPCLKPORT_PCLK                           0x2144
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_WDT_APM_IPCLKPORT_PCLK                                0x2148
+#define CLK_CON_GAT_GOUT_BLK_APM_UID_XIU_DP_ALIVE_IPCLKPORT_ACLK                           0x214c
+
+
+/* List of parent clocks for Muxes in CMU_APM */
+PNAME(mout_clkcmu_apm_func_p) = { "oscclk", "mout_clkcmu_apm_funcsrc", "pad_clk_apm", "oscclk" };
+PNAME(mout_clkcmu_apm_funcsrc_p) = { "fout_alv_div2_apm_pll", "fout_alv_div4_apm_pll", "fout_alv_div16_apm_pll", "fout_alv_div8_apm_pll" };
+
+static const struct samsung_mux_clock apm_mux_clks[] __initconst = {
+	MUX(CLK_MOUT_CLKCMU_APM_FUNC, "mout_clkcmu_apm_func", mout_clkcmu_apm_func_p,
+	    CLK_CON_MUX_MUX_CLKCMU_APM_FUNC, 0, 2),
+	MUX(CLK_MOUT_CLKCMU_APM_FUNCSRC, "mout_clkcmu_apm_funcsrc", mout_clkcmu_apm_funcsrc_p,
+	    CLK_CON_MUX_MUX_CLKCMU_APM_FUNCSRC, 0, 2),
+};
+
+static const struct samsung_div_clock apm_div_clks[] __initconst = {
+	DIV(CLK_DOUT_CLK_APM_BOOST, "dout_clk_apm_boost", "gout_clkcmu_apm_func",
+	    CLK_CON_DIV_DIV_CLK_APM_BOOST, 0, 2),
+	DIV(CLK_DOUT_CLK_APM_USI0_USI, "dout_clk_apm_usi0_usi", "gout_clkcmu_apm_func",
+	    CLK_CON_DIV_DIV_CLK_APM_USI0_USI, 0, 7),
+	DIV(CLK_DOUT_CLK_APM_USI0_UART, "dout_clk_apm_usi0_uart", "gout_clkcmu_apm_func",
+	    CLK_CON_DIV_DIV_CLK_APM_USI0_UART, 0, 7),
+	DIV(CLK_DOUT_CLK_APM_USI1_UART, "dout_clk_apm_usi1_uart", "gout_clkcmu_apm_func",
+	    CLK_CON_DIV_DIV_CLK_APM_USI1_UART, 0, 7),
+	DIV(CLK_DOUT_CLK_APM_I3C_PMIC, "dout_clk_apm_i3c_pmic", "gout_clkcmu_apm_func",
+	    CLK_CON_DIV_DIV_CLK_APM_I3C_PMIC, 0, 4),
+	DIV(CLK_DOUT_CLK_APM_NOC_LH, "dout_clk_apm_noc_lh", "gout_clkcmu_apm_func",
+	    CLK_CON_DIV_DIV_CLK_APM_NOC_LH, 0, 3),
+};
+
+static const struct samsung_gate_clock apm_gate_clks[] __initconst = {
+	GATE(CLK_GOUT_BLK_APM_UID_LH_AXI_SI_D_APM_IPCLKPORT_I_CLK, "gout_blk_apm_uid_lh_axi_si_d_apm_ipclkport_i_clk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_LH_AXI_SI_D_APM_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_NOC_IPCLKPORT_CLK, "gout_blk_apm_uid_rstnsync_clk_apm_noc_ipclkport_clk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_NOC_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_WDT_APM_IPCLKPORT_PCLK, "gout_blk_apm_uid_wdt_apm_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_WDT_APM_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_SYSREG_APM_IPCLKPORT_PCLK, "gout_blk_apm_uid_sysreg_apm_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_SYSREG_APM_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_MAILBOX_APM_AP_IPCLKPORT_PCLK, "gout_blk_apm_uid_mailbox_apm_ap_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_AP_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APBIF_PMU_ALIVE_IPCLKPORT_PCLK, "gout_blk_apm_uid_apbif_pmu_alive_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_PMU_ALIVE_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_INTMEM_IPCLKPORT_ACLK, "gout_blk_apm_uid_intmem_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_INTMEM_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_INTMEM_IPCLKPORT_PCLK, "gout_blk_apm_uid_intmem_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_INTMEM_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_PMU_INTR_GEN_IPCLKPORT_PCLK, "gout_blk_apm_uid_pmu_intr_gen_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_PMU_INTR_GEN_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_XIU_DP_ALIVE_IPCLKPORT_ACLK, "gout_blk_apm_uid_xiu_dp_alive_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_XIU_DP_ALIVE_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_APM_CMU_APM_IPCLKPORT_PCLK, "clk_blk_apm_uid_apm_cmu_apm_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_APM_CMU_APM_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_GREBEINTEGRATION_IPCLKPORT_HCLK, "gout_blk_apm_uid_grebeintegration_ipclkport_hclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_GREBEINTEGRATION_IPCLKPORT_HCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APBIF_GPIO_ALIVE_IPCLKPORT_PCLK, "gout_blk_apm_uid_apbif_gpio_alive_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_GPIO_ALIVE_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APBIF_TRTC_IPCLKPORT_PCLK, "gout_blk_apm_uid_apbif_trtc_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_TRTC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_D_TZPC_APM_IPCLKPORT_PCLK, "gout_blk_apm_uid_d_tzpc_apm_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_D_TZPC_APM_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_MAILBOX_APM_AOC_IPCLKPORT_PCLK, "gout_blk_apm_uid_mailbox_apm_aoc_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_AOC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_MAILBOX_AP_DBGCORE_IPCLKPORT_PCLK, "gout_blk_apm_uid_mailbox_ap_dbgcore_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_AP_DBGCORE_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APBIF_RTC_IPCLKPORT_PCLK, "gout_blk_apm_uid_apbif_rtc_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_RTC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_MAILBOX_APM_GSA_IPCLKPORT_PCLK, "gout_blk_apm_uid_mailbox_apm_gsa_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_GSA_IPCLKPORT_PCLK, 21, 0, 0),
+	/* root of every APM bus clock (PMU, ALIVE GPIO, mailboxes): never gate */
+	GATE(CLK_GOUT_CLKCMU_APM_FUNC, "gout_clkcmu_apm_func", "mout_clkcmu_apm_func",
+	     CLK_CON_GAT_GATE_CLKCMU_APM_FUNC, 21, CLK_IS_CRITICAL, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_SSMT_D_APM_IPCLKPORT_ACLK, "gout_blk_apm_uid_ssmt_d_apm_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_SSMT_D_APM_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_SSMT_D_APM_IPCLKPORT_PCLK, "gout_blk_apm_uid_ssmt_d_apm_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_SSMT_D_APM_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_SSMT_LG_DBGCORE_IPCLKPORT_ACLK, "gout_blk_apm_uid_ssmt_lg_dbgcore_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_SSMT_LG_DBGCORE_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_SSMT_LG_DBGCORE_IPCLKPORT_PCLK, "gout_blk_apm_uid_ssmt_lg_dbgcore_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_SSMT_LG_DBGCORE_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_SYSMMU_D_APM_IPCLKPORT_CLK_S2, "gout_blk_apm_uid_sysmmu_d_apm_ipclkport_clk_s2", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_SYSMMU_D_APM_IPCLKPORT_CLK_S2, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_GPC_APM_IPCLKPORT_PCLK, "gout_blk_apm_uid_gpc_apm_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_GPC_APM_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_APM_IPCLKPORT_ACLK, "gout_blk_apm_uid_uasc_apm_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_APM_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_APM_IPCLKPORT_PCLK, "gout_blk_apm_uid_uasc_apm_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_APM_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_DBGCORE_IPCLKPORT_ACLK, "gout_blk_apm_uid_uasc_dbgcore_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_DBGCORE_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_DBGCORE_IPCLKPORT_PCLK, "gout_blk_apm_uid_uasc_dbgcore_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_DBGCORE_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_P_ALIVE_IPCLKPORT_ACLK, "gout_blk_apm_uid_uasc_p_alive_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_P_ALIVE_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_P_ALIVE_IPCLKPORT_PCLK, "gout_blk_apm_uid_uasc_p_alive_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_P_ALIVE_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_LP0_AOC_IPCLKPORT_ACLK, "gout_blk_apm_uid_uasc_lp0_aoc_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_LP0_AOC_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_LP0_AOC_IPCLKPORT_PCLK, "gout_blk_apm_uid_uasc_lp0_aoc_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_LP0_AOC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APBIF_GPIO_FAR_ALIVE_IPCLKPORT_PCLK, "gout_blk_apm_uid_apbif_gpio_far_alive_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APBIF_GPIO_FAR_ALIVE_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_ROM_CRC32_HOST_IPCLKPORT_ACLK, "gout_blk_apm_uid_rom_crc32_host_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_ROM_CRC32_HOST_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_ROM_CRC32_HOST_IPCLKPORT_PCLK, "gout_blk_apm_uid_rom_crc32_host_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_ROM_CRC32_HOST_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_SS_DBGCORE_IPCLKPORT_SS_DBGCORE_IPCLKPORT_HCLK, "gout_blk_apm_uid_ss_dbgcore_ipclkport_ss_dbgcore_ipclkport_hclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_SS_DBGCORE_IPCLKPORT_SS_DBGCORE_IPCLKPORT_HCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_MAILBOX_APM_SWD_IPCLKPORT_PCLK, "gout_blk_apm_uid_mailbox_apm_swd_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_SWD_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_MAILBOX_APM_TPU_IPCLKPORT_PCLK, "gout_blk_apm_uid_mailbox_apm_tpu_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_MAILBOX_APM_TPU_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_NOCL1B_BOOST_OPTION1, "clk_nocl1b_boost_option1", "dout_clk_apm_boost",
+	     CLK_CON_GAT_CLK_NOCL1B_BOOST_OPTION1, 21, 0, 0),
+	GATE(CLK_CLK_NOCL0_BOOST_OPTION1, "clk_nocl0_boost_option1", "dout_clk_apm_boost",
+	     CLK_CON_GAT_CLK_NOCL0_BOOST_OPTION1, 21, 0, 0),
+	GATE(CLK_CLK_CMU_BOOST_OPTION1, "clk_cmu_boost_option1", "dout_clk_apm_boost",
+	     CLK_CON_GAT_CLK_CMU_BOOST_OPTION1, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_LH_AXI_MI_IG_SWD_IPCLKPORT_I_CLK, "gout_blk_apm_uid_lh_axi_mi_ig_swd_ipclkport_i_clk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_LH_AXI_MI_IG_SWD_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_IG_SWD_IPCLKPORT_ACLK, "gout_blk_apm_uid_uasc_ig_swd_ipclkport_aclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_IG_SWD_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_UASC_IG_SWD_IPCLKPORT_PCLK, "gout_blk_apm_uid_uasc_ig_swd_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_IG_SWD_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APM_USI0_UART_IPCLKPORT_PCLK, "gout_blk_apm_uid_apm_usi0_uart_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI0_UART_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_PCLK, "gout_blk_apm_uid_apm_usi1_uart_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APM_USI0_USI_IPCLKPORT_PCLK, "gout_blk_apm_uid_apm_usi0_usi_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI0_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_USI0_UART_IPCLKPORT_CLK, "gout_blk_apm_uid_rstnsync_clk_apm_usi0_uart_ipclkport_clk", "dout_clk_apm_usi0_uart",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_USI0_UART_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_USI1_UART_IPCLKPORT_CLK, "gout_blk_apm_uid_rstnsync_clk_apm_usi1_uart_ipclkport_clk", "dout_clk_apm_usi1_uart",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_USI1_UART_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_USI0_USI_IPCLKPORT_CLK, "gout_blk_apm_uid_rstnsync_clk_apm_usi0_usi_ipclkport_clk", "dout_clk_apm_usi0_usi",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_RSTNSYNC_CLK_APM_USI0_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APM_USI0_UART_IPCLKPORT_IPCLK, "gout_blk_apm_uid_apm_usi0_uart_ipclkport_ipclk", "dout_clk_apm_usi0_uart",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI0_UART_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APM_USI0_USI_IPCLKPORT_IPCLK, "gout_blk_apm_uid_apm_usi0_usi_ipclkport_ipclk", "dout_clk_apm_usi0_usi",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI0_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_IPCLK, "gout_blk_apm_uid_apm_usi1_uart_ipclkport_ipclk", "dout_clk_apm_usi1_uart",
+	     CLK_CON_GAT_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_MAILBOX_AP_AOCA32_IPCLKPORT_PCLK, "clk_blk_apm_uid_mailbox_ap_aoca32_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AOCA32_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_MAILBOX_AP_AOCF1_IPCLKPORT_PCLK, "clk_blk_apm_uid_mailbox_ap_aocf1_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AOCF1_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_MAILBOX_AP_AOCP6_IPCLKPORT_PCLK, "clk_blk_apm_uid_mailbox_ap_aocp6_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AOCP6_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_MAILBOX_AP_AUR0_IPCLKPORT_PCLK, "clk_blk_apm_uid_mailbox_ap_aur0_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AUR0_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_MAILBOX_AP_AUR1_IPCLKPORT_PCLK, "clk_blk_apm_uid_mailbox_ap_aur1_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AUR1_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_MAILBOX_AP_AUR2_IPCLKPORT_PCLK, "clk_blk_apm_uid_mailbox_ap_aur2_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AUR2_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_MAILBOX_AP_AUR3_IPCLKPORT_PCLK, "clk_blk_apm_uid_mailbox_ap_aur3_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_AP_AUR3_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_APM_I3C_PMIC_IPCLKPORT_I_PCLK, "clk_blk_apm_uid_apm_i3c_pmic_ipclkport_i_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_APM_I3C_PMIC_IPCLKPORT_I_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_APM_I3C_PMIC_IPCLKPORT_I_SCLK, "clk_blk_apm_uid_apm_i3c_pmic_ipclkport_i_sclk", "dout_clk_apm_i3c_pmic",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_APM_I3C_PMIC_IPCLKPORT_I_SCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_APBIF_INTCOMB_VGPIO2PMU_IPCLKPORT_PCLK, "clk_blk_apm_uid_apbif_intcomb_vgpio2pmu_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_APBIF_INTCOMB_VGPIO2PMU_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_APBIF_INTCOMB_VGPIO2AP_IPCLKPORT_PCLK, "clk_blk_apm_uid_apbif_intcomb_vgpio2ap_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_APBIF_INTCOMB_VGPIO2AP_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_APBIF_INTCOMB_VGPIO2APM_IPCLKPORT_PCLK, "clk_blk_apm_uid_apbif_intcomb_vgpio2apm_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_APBIF_INTCOMB_VGPIO2APM_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_I3C_PMIC_IPCLKPORT_CLK, "clk_blk_apm_uid_rstnsync_clk_apm_i3c_pmic_ipclkport_clk", "dout_clk_apm_i3c_pmic",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_I3C_PMIC_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_MAILBOX_APM_AUR_IPCLKPORT_PCLK, "clk_blk_apm_uid_mailbox_apm_aur_ipclkport_pclk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_MAILBOX_APM_AUR_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_SLH_AXI_SI_LG_DBGCORE_IPCLKPORT_I_CLK, "clk_blk_apm_uid_slh_axi_si_lg_dbgcore_ipclkport_i_clk", "dout_clk_apm_noc_lh",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_SLH_AXI_SI_LG_DBGCORE_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_SLH_AXI_SI_LG_SCAN2DRAM_IPCLKPORT_I_CLK, "clk_blk_apm_uid_slh_axi_si_lg_scan2dram_ipclkport_i_clk", "dout_clk_apm_noc_lh",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_SLH_AXI_SI_LG_SCAN2DRAM_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_SLH_AXI_MI_P_ALIVE_IPCLKPORT_I_CLK, "clk_blk_apm_uid_slh_axi_mi_p_alive_ipclkport_i_clk", "dout_clk_apm_noc_lh",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_SLH_AXI_MI_P_ALIVE_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_SLH_AXI_MI_LP0_AOC_IPCLKPORT_I_CLK, "clk_blk_apm_uid_slh_axi_mi_lp0_aoc_ipclkport_i_clk", "dout_clk_apm_noc_lh",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_SLH_AXI_MI_LP0_AOC_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_LH_AXI_SI_LG_DBGCORE_CD_IPCLKPORT_I_CLK, "clk_blk_apm_uid_lh_axi_si_lg_dbgcore_cd_ipclkport_i_clk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_SI_LG_DBGCORE_CD_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_LH_AXI_MI_LG_DBGCORE_CD_IPCLKPORT_I_CLK, "clk_blk_apm_uid_lh_axi_mi_lg_dbgcore_cd_ipclkport_i_clk", "dout_clk_apm_noc_lh",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_MI_LG_DBGCORE_CD_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_LH_AXI_SI_LG_SCAN2DRAM_CD_IPCLKPORT_I_CLK, "clk_blk_apm_uid_lh_axi_si_lg_scan2dram_cd_ipclkport_i_clk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_SI_LG_SCAN2DRAM_CD_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_LH_AXI_MI_LG_SCAN2DRAM_CD_IPCLKPORT_I_CLK, "clk_blk_apm_uid_lh_axi_mi_lg_scan2dram_cd_ipclkport_i_clk", "dout_clk_apm_noc_lh",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_MI_LG_SCAN2DRAM_CD_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_LH_AXI_SI_LP0_AOC_CU_IPCLKPORT_I_CLK, "clk_blk_apm_uid_lh_axi_si_lp0_aoc_cu_ipclkport_i_clk", "dout_clk_apm_noc_lh",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_SI_LP0_AOC_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_LH_AXI_MI_LP0_AOC_CU_IPCLKPORT_I_CLK, "clk_blk_apm_uid_lh_axi_mi_lp0_aoc_cu_ipclkport_i_clk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_MI_LP0_AOC_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_LH_AXI_SI_P_ALIVE_CU_IPCLKPORT_I_CLK, "clk_blk_apm_uid_lh_axi_si_p_alive_cu_ipclkport_i_clk", "dout_clk_apm_noc_lh",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_SI_P_ALIVE_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_LH_AXI_MI_P_ALIVE_CU_IPCLKPORT_I_CLK, "clk_blk_apm_uid_lh_axi_mi_p_alive_cu_ipclkport_i_clk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_LH_AXI_MI_P_ALIVE_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_NOC_LH_IPCLKPORT_CLK, "clk_blk_apm_uid_rstnsync_clk_apm_noc_lh_ipclkport_clk", "dout_clk_apm_noc_lh",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_NOC_LH_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_GREBE_IPCLKPORT_CLK, "clk_blk_apm_uid_rstnsync_clk_apm_grebe_ipclkport_clk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_GREBE_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_GREBE_DBGCORE_IPCLKPORT_CLK, "clk_blk_apm_uid_rstnsync_clk_apm_grebe_dbgcore_ipclkport_clk", "gout_clkcmu_apm_func",
+	     CLK_CON_GAT_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_GREBE_DBGCORE_IPCLKPORT_CLK, 21, 0, 0),
+};
+
+static const struct samsung_cmu_info apm_cmu_info __initconst = {
+	.mux_clks		= apm_mux_clks,
+	.nr_mux_clks		= ARRAY_SIZE(apm_mux_clks),
+	.div_clks		= apm_div_clks,
+	.nr_div_clks		= ARRAY_SIZE(apm_div_clks),
+	.gate_clks		= apm_gate_clks,
+	.nr_gate_clks		= ARRAY_SIZE(apm_gate_clks),
+	.nr_clk_ids		= CLKS_NR_APM,
+	/*
+	 * DEV stage 1: read-only, see the top of the file. ABL already enables the
+	 * global automatic clock gating of this CMU (CONTROLLER_OPTION 0xf1000000).
+	 * Inputs fout_alv_div*_apm_pll come from the ALIVE PLL (not modelled):
+	 * fixed clocks in DT with the CAL-IF nominal rates.
+	 */
+};
+
+static void __init gs201_cmu_apm_init(struct device_node *np)
+{
+	exynos_arm64_register_cmu(NULL, np, &apm_cmu_info);
+}
+
+CLK_OF_DECLARE(gs201_cmu_apm, "google,gs201-cmu-apm",
+	       gs201_cmu_apm_init);
