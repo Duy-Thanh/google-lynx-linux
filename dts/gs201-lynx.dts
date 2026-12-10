@@ -240,17 +240,22 @@
 	clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB31DRD_REF_CLK_40>;
 	clock-names = "ref";
 	/*
-	 * DEV stage 1g-a: still peripheral-only. "usb-role-switch" is set only so
-	 * that dwc3_get_extcon() returns early: without it, it follows the PHY
-	 * graph port (orientation switch) to the connector and defers forever
-	 * ("failed to get extcon"). In peripheral mode dwc3 does not use the
-	 * property otherwise. OTG + real role switch (1g-b) failed with
-	 * "IRQ index 0 not found" / "failed to initialize peripheral": TODO.
+	 * DEV stage 1g-b-1: real role switch driven by TCPM through the
+	 * connector's HS port (port@0). The connector is data-role "device",
+	 * so TCPM only ever selects device or none; host needs VBUS from the
+	 * MAX77759 OTG boost (P3).
 	 */
-	dr_mode = "peripheral";
+	dr_mode = "otg";
 	usb-role-switch;
+	role-switch-default-mode = "peripheral";
 	maximum-speed = "high-speed";	/* USB2 only for now: no USB3/DP PHY bring-up */
 	status = "okay";
+
+	port {
+		usbdrd31_dwc3_role_switch: endpoint {
+			remote-endpoint = <&usbc0_role_sw>;
+		};
+	};
 };
 
 /* USI13 in I2C mode: bus of the MAX77759 TCPC (0x25), per downstream gs201-common-typec.dtsi */
@@ -265,8 +270,8 @@
 	/*
 	 * MAX77759 TCPC (VENDOR_ID 0x0b6a, PRODUCT_ID 0x7759 read on lynx).
 	 * DEV stage 1f/1g: sink-only, data device-only, PD disabled, no vbus-supply
-	 * (never sources VBUS). Linked to the PHY orientation switch (1g-a); no
-	 * dwc3 role switch yet (1g-b).
+	 * (never sources VBUS). port@0 -> dwc3 role switch (1g-b-1),
+	 * port@1 -> PHY orientation switch (1g-a).
 	 * IRQ: gpa9-7, active low (downstream usbpd,usbpd_int).
 	 */
 	maxtcpci: usb-typec@25 {
@@ -289,8 +294,18 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 
+				/* HS data: dwc3 role switch */
 				port@0 {
 					reg = <0>;
+
+					usbc0_role_sw: endpoint {
+						remote-endpoint = <&usbdrd31_dwc3_role_switch>;
+					};
+				};
+
+				/* SS lanes: PHY orientation switch */
+				port@1 {
+					reg = <1>;
 
 					usbc0_orien_sw: endpoint {
 						remote-endpoint = <&usbdrd31_phy_orien_switch>;
