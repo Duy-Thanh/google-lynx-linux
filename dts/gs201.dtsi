@@ -188,6 +188,99 @@
 			compatible = "google,gs201-acpm-ipc";
 			mboxes = <&ap2apm_mailbox>;
 			shmem = <&apm_sram>;
+			/* DEV stage 3b-2: ACPM TMU sensor ids (0 BIG .. 5 TPU) */
+			#thermal-sensor-cells = <1>;
+		};
+	};
+
+	/*
+	 * DEV stage 3b-2: SoC temperatures read over ACPM (read-only, APM keeps
+	 * owning the TMU). Only a critical trip at 115 C (downstream
+	 * pause_threshold) as a last-resort shutdown; no cooling yet.
+	 */
+	thermal-zones {
+		big-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <1000>;
+			thermal-sensors = <&acpm_ipc 0>;
+
+			trips {
+				big_crit: big-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+
+		mid-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <1000>;
+			thermal-sensors = <&acpm_ipc 1>;
+
+			trips {
+				mid_crit: mid-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+
+		little-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <1000>;
+			thermal-sensors = <&acpm_ipc 2>;
+
+			trips {
+				little_crit: little-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+
+		g3d-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <1000>;
+			thermal-sensors = <&acpm_ipc 3>;
+
+			trips {
+				g3d_crit: g3d-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+
+		isp-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <1000>;
+			thermal-sensors = <&acpm_ipc 4>;
+
+			trips {
+				isp_crit: isp-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+
+		tpu-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <1000>;
+			thermal-sensors = <&acpm_ipc 5>;
+
+			trips {
+				tpu_crit: tpu-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
 		};
 	};
 

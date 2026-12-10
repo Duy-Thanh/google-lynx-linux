@@ -374,10 +374,10 @@ index 000000000..bd7155ad7
 +};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..6dbc33c43
+index 000000000..738e9108b
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,577 @@
+@@ -0,0 +1,670 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -568,6 +568,99 @@ index 000000000..6dbc33c43
 +			compatible = "google,gs201-acpm-ipc";
 +			mboxes = <&ap2apm_mailbox>;
 +			shmem = <&apm_sram>;
++			/* DEV stage 3b-2: ACPM TMU sensor ids (0 BIG .. 5 TPU) */
++			#thermal-sensor-cells = <1>;
++		};
++	};
++
++	/*
++	 * DEV stage 3b-2: SoC temperatures read over ACPM (read-only, APM keeps
++	 * owning the TMU). Only a critical trip at 115 C (downstream
++	 * pause_threshold) as a last-resort shutdown; no cooling yet.
++	 */
++	thermal-zones {
++		big-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <1000>;
++			thermal-sensors = <&acpm_ipc 0>;
++
++			trips {
++				big_crit: big-critical {
++					temperature = <115000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++		};
++
++		mid-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <1000>;
++			thermal-sensors = <&acpm_ipc 1>;
++
++			trips {
++				mid_crit: mid-critical {
++					temperature = <115000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++		};
++
++		little-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <1000>;
++			thermal-sensors = <&acpm_ipc 2>;
++
++			trips {
++				little_crit: little-critical {
++					temperature = <115000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++		};
++
++		g3d-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <1000>;
++			thermal-sensors = <&acpm_ipc 3>;
++
++			trips {
++				g3d_crit: g3d-critical {
++					temperature = <115000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++		};
++
++		isp-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <1000>;
++			thermal-sensors = <&acpm_ipc 4>;
++
++			trips {
++				isp_crit: isp-critical {
++					temperature = <115000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++		};
++
++		tpu-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <1000>;
++			thermal-sensors = <&acpm_ipc 5>;
++
++			trips {
++				tpu_crit: tpu-critical {
++					temperature = <115000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
 +		};
 +	};
 +
@@ -1181,10 +1274,75 @@ index da09f467a..bdaaff85e 100644
 +// TIMER_OF_DECLARE(exynos4210, "samsung,exynos4210-mct", mct_init_spi);
 +// TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
 diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
-index a575caf87..795127433 100644
+index a575caf87..d2af71012 100644
 --- a/drivers/firmware/samsung/exynos-acpm.c
 +++ b/drivers/firmware/samsung/exynos-acpm.c
-@@ -741,17 +741,20 @@ static int acpm_probe(struct platform_device *pdev)
+@@ -23,6 +23,7 @@
+ #include <linux/mutex.h>
+ #include <linux/math.h>
+ #include <linux/of.h>
++#include <linux/thermal.h>
+ #include <linux/of_address.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+@@ -697,6 +698,56 @@ static const struct acpm_ops exynos_acpm_driver_ops = {
+ 	},
+ };
+ 
++/* DEV(lynx) 3b-2: read-only ACPM TMU thermal sensors (see acpm_probe) */
++#define ACPM_DEV_TMU_CHAN	9
++#define ACPM_DEV_TMU_NUM	6
++
++struct acpm_dev_tmu_sensor {
++	struct acpm_info *acpm;
++	u8 id;
++};
++
++static int acpm_dev_tmu_get_temp(struct thermal_zone_device *tz, int *temp)
++{
++	struct acpm_dev_tmu_sensor *s = thermal_zone_device_priv(tz);
++	int t = 0, ret;
++
++	ret = acpm_tmu_read_temp(&s->acpm->handle, ACPM_DEV_TMU_CHAN, s->id, &t);
++	if (ret)
++		return ret;
++
++	*temp = t * 1000;
++	return 0;
++}
++
++static const struct thermal_zone_device_ops acpm_dev_tmu_ops = {
++	.get_temp = acpm_dev_tmu_get_temp,
++};
++
++static void acpm_dev_tmu_register(struct device *dev, struct acpm_info *acpm)
++{
++	struct acpm_dev_tmu_sensor *s;
++	struct thermal_zone_device *tzd;
++	int i, n = 0;
++
++	s = devm_kcalloc(dev, ACPM_DEV_TMU_NUM, sizeof(*s), GFP_KERNEL);
++	if (!s)
++		return;
++
++	for (i = 0; i < ACPM_DEV_TMU_NUM; i++) {
++		s[i].acpm = acpm;
++		s[i].id = i;
++		tzd = devm_thermal_of_zone_register(dev, i, &s[i], &acpm_dev_tmu_ops);
++		if (IS_ERR(tzd)) {
++			if (PTR_ERR(tzd) != -ENODEV)
++				dev_err(dev, "LYNX: TMU %d zone: %ld\n", i, PTR_ERR(tzd));
++			continue;
++		}
++		n++;
++	}
++	dev_info(dev, "LYNX: %d ACPM TMU thermal zones registered\n", n);
++}
++
+ static int acpm_probe(struct platform_device *pdev)
+ {
+ 	const struct acpm_match_data *match_data;
+@@ -741,17 +792,31 @@ static int acpm_probe(struct platform_device *pdev)
  
  	platform_set_drvdata(pdev, acpm);
  
@@ -1194,11 +1352,6 @@ index a575caf87..795127433 100644
 -	if (IS_ERR(acpm_clk_pdev))
 -		return dev_err_probe(dev, PTR_ERR(acpm_clk_pdev),
 -				     "Failed to register ACPM clocks device.\n");
--
--	ret = devm_add_action_or_reset(dev, acpm_clk_pdev_unregister,
--				       acpm_clk_pdev);
--	if (ret)
--		return dev_err_probe(dev, ret, "Failed to add devm action.\n");
 +	/* DEV(lynx): gs201 has no ACPM DVFS clock device (yet) */
 +	if (match_data->acpm_clk_dev_name) {
 +		acpm_clk_pdev = platform_device_register_data(dev,
@@ -1214,9 +1367,24 @@ index a575caf87..795127433 100644
 +			return dev_err_probe(dev, ret, "Failed to add devm action.\n");
 +	}
  
+-	ret = devm_add_action_or_reset(dev, acpm_clk_pdev_unregister,
+-				       acpm_clk_pdev);
+-	if (ret)
+-		return dev_err_probe(dev, ret, "Failed to add devm action.\n");
++	/*
++	 * DEV(lynx) 3b-2: SoC temperatures as thermal zones, read-only.
++	 * Every get_temp is one ACPM TMU READ_TEMP on channel 9 (as downstream
++	 * gs201.dtsi acpm_tmu): no tz_control, threshold or interrupt changes,
++	 * APM keeps owning the TMU. Downstream gs201 TMU ids: 0 BIG, 1 MID,
++	 * 2 LITTLE, 3 G3D, 4 ISP, 5 TPU. Zones come from DT (thermal-sensors =
++	 * <&acpm_ipc id>).
++	 */
++	if (of_device_is_compatible(dev->of_node, "google,gs201-acpm-ipc"))
++		acpm_dev_tmu_register(dev, acpm);
+ 
  	return devm_of_platform_populate(dev);
  }
-@@ -880,11 +883,20 @@ static const struct acpm_match_data acpm_gs101 = {
+@@ -880,11 +945,20 @@ static const struct acpm_match_data acpm_gs101 = {
  	.acpm_clk_dev_name = "gs101-acpm-clk",
  };
  
@@ -1801,7 +1969,7 @@ index f2c2e744e..29ad14045 100644
  
  #endif /* _PHY_SAMSUNG_UFS_ */
 diff --git a/drivers/power/supply/max1720x_battery.c b/drivers/power/supply/max1720x_battery.c
-index 4686b871b..ea311be51 100644
+index 4686b871b..d97457e47 100644
 --- a/drivers/power/supply/max1720x_battery.c
 +++ b/drivers/power/supply/max1720x_battery.c
 @@ -10,8 +10,10 @@
@@ -1815,15 +1983,18 @@ index 4686b871b..ea311be51 100644
  #include <linux/regmap.h>
  
  #include <linux/unaligned.h>
-@@ -37,6 +39,7 @@
+@@ -37,6 +39,10 @@
  #define MAX172XX_REPCAP			0x05	/* Average capacity */
  #define MAX172XX_REPSOC			0x06	/* Percentage of charge */
  #define MAX172XX_TEMP			0x08	/* Temperature */
 +#define MAX172XX_VCELL			0x09	/* Cell voltage, 78.125 uV/LSB */
++#define MAX77759_FG_TASKPERIOD		0x3C	/* m5 TaskPeriod (MAX77759) */
++#define MAX77759_FG_TASKPERIOD_175MS	0x1680
++#define MAX77759_FG_TASKPERIOD_351MS	0x2D00	/* capacity LSB doubles */
  #define MAX172XX_CURRENT		0x0A	/* Actual current */
  #define MAX172XX_AVG_CURRENT		0x0B	/* Average current */
  #define MAX172XX_FULL_CAP		0x10	/* Calculated full capacity */
-@@ -58,10 +61,30 @@ static const char *const max1720x_manufacturer = "Maxim Integrated";
+@@ -58,11 +64,32 @@ static const char *const max1720x_manufacturer = "Maxim Integrated";
  static const char *const max17201_model = "MAX17201";
  static const char *const max17205_model = "MAX17205";
  
@@ -1852,9 +2023,20 @@ index 4686b871b..ea311be51 100644
  	struct i2c_client *ancillary;
 +	const struct max1720x_variant *variant;
  	int rsense;
++	int cap_mult;	/* capacity LSB multiplier (m5 TaskPeriod) */
  };
  
-@@ -390,6 +413,12 @@ static int max1720x_battery_get_property(struct power_supply *psy,
+ /*
+@@ -291,7 +318,7 @@ static int max172xx_voltage_to_ps(unsigned int reg)
+ static int max172xx_capacity_to_ps(unsigned int reg,
+ 				   struct max1720x_device_info *info)
+ {
+-	return reg * (500000 / info->rsense);	/* in uAh */
++	return reg * (500000 / info->rsense) * info->cap_mult;	/* in uAh */
+ }
+ 
+ /*
+@@ -390,6 +417,12 @@ static int max1720x_battery_get_property(struct power_supply *psy,
  		val->intval = max172xx_percent_to_ps(reg_val);
  		break;
  	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
@@ -1867,7 +2049,7 @@ index 4686b871b..ea311be51 100644
  		ret = regmap_read(info->regmap, MAX172XX_BATT, &reg_val);
  		val->intval = max172xx_voltage_to_ps(reg_val);
  		break;
-@@ -426,6 +455,10 @@ static int max1720x_battery_get_property(struct power_supply *psy,
+@@ -426,6 +459,10 @@ static int max1720x_battery_get_property(struct power_supply *psy,
  		val->intval = max172xx_capacity_to_ps(reg_val, info);
  		break;
  	case POWER_SUPPLY_PROP_MODEL_NAME:
@@ -1878,10 +2060,11 @@ index 4686b871b..ea311be51 100644
  		ret = regmap_read(info->regmap, MAX172XX_DEV_NAME, &reg_val);
  		if (ret)
  			return ret;
-@@ -593,18 +626,33 @@ static int max1720x_probe(struct i2c_client *client)
+@@ -593,18 +630,48 @@ static int max1720x_probe(struct i2c_client *client)
  	if (!info)
  		return -ENOMEM;
  
++	info->cap_mult = 1;
 +	info->variant = of_device_get_match_data(dev);
 +	if (!info->variant)
 +		info->variant = &max17201_variant;
@@ -1912,11 +2095,25 @@ index 4686b871b..ea311be51 100644
 +		if (ret || rsense_uohm < 10)
 +			return dev_err_probe(dev, -EINVAL, "missing maxim,rsense-microohm\n");
 +		info->rsense = rsense_uohm / 10;	/* driver unit: 10 uOhm */
++
++		/*
++		 * TaskPeriod 351 ms doubles the capacity LSB (downstream
++		 * max_m5_period2caplsb()). 0x3C is outside the MAX1720x
++		 * readable map, so read it directly.
++		 */
++		ret = i2c_smbus_read_word_data(client, MAX77759_FG_TASKPERIOD);
++		if (ret == MAX77759_FG_TASKPERIOD_351MS) {
++			info->cap_mult = 2;
++		} else if (ret != MAX77759_FG_TASKPERIOD_175MS) {
++			dev_warn(dev, "TaskPeriod 0x%04x unknown, capacity LSB x1\n", ret);
++		}
++		dev_info(dev, "rsense %u uOhm, TaskPeriod 0x%04x, capacity LSB x%d\n",
++			 rsense_uohm, ret, info->cap_mult);
 +	}
  
  	bat = devm_power_supply_register(dev, &max1720x_bat_desc, &psy_cfg);
  	if (IS_ERR(bat))
-@@ -615,7 +663,8 @@ static int max1720x_probe(struct i2c_client *client)
+@@ -615,7 +682,8 @@ static int max1720x_probe(struct i2c_client *client)
  }
  
  static const struct of_device_id max1720x_of_match[] = {
