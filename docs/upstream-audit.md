@@ -54,7 +54,9 @@ Sources: `dev/patches/0001-dev-boot-instrumentation.patch` (changes to
 | B9 ACPM clocks | done (#125): `gs201-acpm-clk` entry, `google,gs201-acpm.h`, acpm-ipc + mbox bindings, clk child registration back to mainline code |
 | B4 USB PHY | done (#126): `google,gs201-usb31drd-phy` with `keep_pma_on` (pipe override kept, PMA not put in low power, as the vendor driver does for SS-capable PHYs); DEVPHY dumps removed; replug OK |
 | B5 UFS | done (#128): `google,gs201-ufs` / `google,gs201-ufs-phy` without gs101 fallback (not compatible), `dev_probe` param and the unused gear-limit parsing dropped, comments rewritten, bindings updated; HS-G4 x2 rate B, sda read 1.4 GB/s. The gs201 PHY table still duplicates the gs101 one plus one PMA write: ask reviewers whether to factor it |
+| B10 pinctrl | done (#129): `google,gs201-pinctrl` / `google,gs201-wakeup-eint`, full gs201 bank tables from downstream pinctrl-gs201.c (9 controllers, gs101 order + HSI2UFS for gph3; ALIVE gpa2 has 4 pins, FLTCON offsets differ from gs101 from gpa3 on, gpp19 has 5 pins); bindings updated; eint-gpa2-4 warning gone; TCPC and MAX77759 IRQs on gpa9 still fire |
 | B3 MCT | done (#127): exynos_mct.c back to mainline. Our DT has no MCT node (it only broke the stock-DT boot); arch timer at 24.576 MHz. Describing MCT needs CMU_MISC first |
+| B2 watchdog | done (#130): CMU_MISC added read-only (`google,gs201-cmu-misc`, 0x10010000, CAL-IF tables) for the WDT pclk gates; `watchdog@10060000/10070000` as `"google,gs201-wdt", "google,gs101-wdt"` (PMU offsets/bits identical to gs101, no driver change), SPI 797/798, cluster-index 0/1; samsung-wdt.yaml gains the gs201+gs101 pair. head.S WTCNT reload and the /lynx/init rd32 kicker removed; init runs busybox `watchdog -T 60 -t 10` on both. Starving them resets the phone at 59 s; 15 min soak (5 min 8-thread load) OK. gs201 clock binding (cmu-misc etc.) still to write (B12) |
 
 ## Proposed order
 

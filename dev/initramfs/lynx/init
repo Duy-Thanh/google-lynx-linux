@@ -2,7 +2,7 @@
 # DEV: mainline userspace on lynx.
 # 1. collect info into the kernel log
 # 2. bring up a USB ACM gadget with a shell on ttyGS0
-# 3. if the host enumerates it: stop the APC watchdogs and keep running (shell over USB)
+# 3. if the host enumerates it: keep running (shell over USB)
 #    otherwise: dump info and panic (sysrq-c) so the log survives as LAST KMSG
 B=/lynx/busybox
 $B mkdir -p /proc /sys /dev /lynx/bin
@@ -10,6 +10,11 @@ $B mount -t proc proc /proc
 $B mount -t sysfs sysfs /sys
 $B mount -t devtmpfs devtmpfs /dev 2>/dev/null
 $B mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+# APC watchdogs (s3c2410_wdt): arm both and keep them fed from userspace,
+# so a kernel or userspace hang resets the phone after 60 s
+for w in /dev/watchdog0 /dev/watchdog1; do
+	[ -c $w ] && $B watchdog -T 60 -t 10 $w
+done
 $B --install -s /lynx/bin
 export PATH=/lynx/bin
 
@@ -77,14 +82,6 @@ done
 log "udc state after ${i}s: ${st:-none}"
 
 if [ "$st" = configured ]; then
-	# keep the APC watchdogs armed (DSS panic path needs them, and they catch hangs);
-	# kick WTCNT every 30 s (head.S loaded WTDAT=0xffff, ~4 min timeout)
-	( while true; do
-		/lynx/rd32 -w 0x10060008 0xffff >/dev/null
-		/lynx/rd32 -w 0x10070008 0xffff >/dev/null
-		sleep 30
-	  done ) &
-	log "wdt kicker started"
 
 	# live kernel log on ttyGS1 (host: cat /dev/ttyACM1)
 	( while true; do cat /dev/kmsg > /dev/ttyGS1 2>/dev/null; sleep 1; done ) &

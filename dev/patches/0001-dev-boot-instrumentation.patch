@@ -69,6 +69,38 @@ index a1b3d9e6a..931e068b7 100644
      then:
        allOf:
          - $ref: /schemas/usb/usb-switch.yaml#
+diff --git a/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl-wakeup-interrupt.yaml b/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl-wakeup-interrupt.yaml
+index 802911e23..f7f490423 100644
+--- a/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl-wakeup-interrupt.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl-wakeup-interrupt.yaml
+@@ -48,6 +48,7 @@ properties:
+       - items:
+           - enum:
+               - google,gs101-wakeup-eint
++              - google,gs201-wakeup-eint
+               - samsung,exynos2200-wakeup-eint
+               - samsung,exynos9610-wakeup-eint
+               - samsung,exynos9810-wakeup-eint
+diff --git a/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl.yaml b/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl.yaml
+index 1feb6a6fc..1a9633bef 100644
+--- a/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl.yaml
+@@ -38,6 +38,7 @@ properties:
+       - axis,artpec8-pinctrl
+       - axis,artpec9-pinctrl
+       - google,gs101-pinctrl
++      - google,gs201-pinctrl
+       - samsung,s3c64xx-pinctrl
+       - samsung,s5pv210-pinctrl
+       - samsung,exynos2200-pinctrl
+@@ -139,6 +140,7 @@ allOf:
+           contains:
+             enum:
+               - google,gs101-pinctrl
++              - google,gs201-pinctrl
+               - samsung,exynos8890-pinctrl
+     then:
+       required:
 diff --git a/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml b/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
 index 710ce493f..6e40fe274 100644
 --- a/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
@@ -92,6 +124,36 @@ index 710ce493f..6e40fe274 100644
  
      then:
        properties:
+diff --git a/Documentation/devicetree/bindings/watchdog/samsung-wdt.yaml b/Documentation/devicetree/bindings/watchdog/samsung-wdt.yaml
+index a32c47831..000064de7 100644
+--- a/Documentation/devicetree/bindings/watchdog/samsung-wdt.yaml
++++ b/Documentation/devicetree/bindings/watchdog/samsung-wdt.yaml
+@@ -32,6 +32,9 @@ properties:
+           - enum:
+               - tesla,fsd-wdt
+           - const: samsung,exynos7-wdt
++      - items:
++          - const: google,gs201-wdt
++          - const: google,gs101-wdt
+ 
+   reg:
+     maxItems: 1
+@@ -52,13 +55,13 @@ properties:
+     enum: [0, 1, 2]
+     description:
+       Index of CPU cluster on which watchdog is running (in case of Exynos850,
+-      Exynos990 or Google gs101).
++      Exynos990, Google gs101 or gs201).
+ 
+   samsung,syscon-phandle:
+     $ref: /schemas/types.yaml#/definitions/phandle
+     description:
+       Phandle to the PMU system controller node (in case of Exynos5250,
+-      Exynos5420, Exynos5515, Exynos7, Exynos850, Exynos990 and gs101).
++      Exynos5420, Exynos5515, Exynos7, Exynos850, Exynos990, gs101 and gs201).
+ 
+ required:
+   - compatible
 diff --git a/arch/arm64/boot/dts/exynos/google/Makefile b/arch/arm64/boot/dts/exynos/google/Makefile
 index 7385f82b0..91e6dbbac 100644
 --- a/arch/arm64/boot/dts/exynos/google/Makefile
@@ -516,10 +578,10 @@ index 000000000..84d5c4f6c
 +};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..4c8a72d38
+index 000000000..132624b9e
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,929 @@
+@@ -0,0 +1,955 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -1197,21 +1259,48 @@ index 000000000..4c8a72d38
 +			clock-names = "oscclk", "bus", "ip";
 +		};
 +
++		cmu_misc: clock-controller@10010000 {
++			/* DEV stage 1: registered read-only */
++			compatible = "google,gs201-cmu-misc";
++			reg = <0x10010000 0x10000>;
++			#clock-cells = <1>;
++
++			clocks = <&ext_24_5m>,
++				 <&cmu_top CLK_CLKCMU_MISC_NOC>,
++				 <&cmu_top CLK_CLKCMU_MISC_SSS>;
++			clock-names = "oscclk", "bus", "sss";
++		};
++
++		watchdog_cl0: watchdog@10060000 {
++			compatible = "google,gs201-wdt", "google,gs101-wdt";
++			reg = <0x10060000 0x100>;
++			interrupts = <GIC_SPI 797 IRQ_TYPE_LEVEL_HIGH 0>;
++			clocks = <&cmu_misc CLK_GOUT_BLK_MISC_UID_WDT_CLUSTER0_IPCLKPORT_PCLK>,
++				 <&ext_24_5m>;
++			clock-names = "watchdog", "watchdog_src";
++			samsung,syscon-phandle = <&pmu_system_controller>;
++			samsung,cluster-index = <0>;
++		};
++
++		watchdog_cl1: watchdog@10070000 {
++			compatible = "google,gs201-wdt", "google,gs101-wdt";
++			reg = <0x10070000 0x100>;
++			interrupts = <GIC_SPI 798 IRQ_TYPE_LEVEL_HIGH 0>;
++			clocks = <&cmu_misc CLK_GOUT_BLK_MISC_UID_WDT_CLUSTER1_IPCLKPORT_PCLK>,
++				 <&ext_24_5m>;
++			clock-names = "watchdog", "watchdog_src";
++			samsung,syscon-phandle = <&pmu_system_controller>;
++			samsung,cluster-index = <1>;
++		};
++
 +		pinctrl_gpio_alive: pinctrl@180d0000 {
-+			/*
-+			 * GPIO_ALIVE. Bank layout (pins, 0x20 stride, EINT offsets) matches gs101,
-+			 * verified on lynx: gpa9 CON 0xf00000f0 (pin 7 = EINT, TCPC IRQ),
-+			 * EINT_CON/MASK/PEND of gpa9 at +0x718/+0x918/+0xa18. IRQs are the gs201
-+			 * ones (downstream IRQ_ALIVE_EINTn). DEV: gs101 compatible, alias
-+			 * pinctrl0 selects the ALIVE bank table.
-+			 */
-+			compatible = "google,gs101-pinctrl";
++			compatible = "google,gs201-pinctrl";
 +			reg = <0x180d0000 0x1000>;
 +			clocks = <&cmu_apm CLK_GOUT_BLK_APM_UID_APBIF_GPIO_ALIVE_IPCLKPORT_PCLK>;
 +			clock-names = "pclk";
 +
 +			wakeup-interrupt-controller {
-+				compatible = "google,gs101-wakeup-eint",
++				compatible = "google,gs201-wakeup-eint",
 +					     "samsung,exynos850-wakeup-eint",
 +					     "samsung,exynos7-wakeup-eint";
 +			};
@@ -1250,7 +1339,6 @@ index 000000000..4c8a72d38
 +				#gpio-cells = <2>;
 +				interrupt-controller;
 +				#interrupt-cells = <2>;
-+				/* 5 pins, downstream lists IRQs for pins 0-3 only (no ALIVE_EINT19) */
 +				interrupts = <GIC_SPI 15 IRQ_TYPE_LEVEL_HIGH 0>,
 +					     <GIC_SPI 16 IRQ_TYPE_LEVEL_HIGH 0>,
 +					     <GIC_SPI 17 IRQ_TYPE_LEVEL_HIGH 0>,
@@ -1481,10 +1569,10 @@ index 000000000..1e1facdd8
 +#endif
 \ No newline at end of file
 diff --git a/arch/arm64/kernel/head.S b/arch/arm64/kernel/head.S
-index d6ba3c0af..20b1a2c14 100644
+index d6ba3c0af..4a4b06506 100644
 --- a/arch/arm64/kernel/head.S
 +++ b/arch/arm64/kernel/head.S
-@@ -82,9 +82,35 @@
+@@ -82,9 +82,21 @@
  	 *  x20        primary_entry() .. __primary_switch()    CPU boot mode
  	 *  x21        primary_entry() .. start_kernel()        FDT pointer passed at boot in x0
  	 */
@@ -1500,27 +1588,13 @@ index d6ba3c0af..20b1a2c14 100644
 +	smc	#0
 +	.endm
  SYM_CODE_START(primary_entry)
-+	/*
-+	 * DEV ONLY: reload the bootloader-armed APC watchdogs (~4 min).
-+	 * MUST NOT touch x0-x3: they carry the boot arguments (x0 = FDT)
-+	 * until preserve_boot_args saves them.
-+	 */
-+	movz	w10, #0xffff
-+	movz	x9, #0x1006, lsl #16
-+	str	w10, [x9, #4]			/* cl0 WTDAT */
-+	str	w10, [x9, #8]			/* cl0 WTCNT */
-+	movz	x9, #0x1007, lsl #16
-+	str	w10, [x9, #4]			/* cl1 WTDAT */
-+	str	w10, [x9, #8]			/* cl1 WTCNT */
-+	dsb	sy
-+
  	bl	record_mmu_state
  	bl	preserve_boot_args
 +	dev_progress 0x31
  
  	adrp	x1, early_init_stack
  	mov	sp, x1
-@@ -242,6 +268,7 @@ SYM_FUNC_START_LOCAL(__primary_switched)
+@@ -242,6 +254,7 @@ SYM_FUNC_START_LOCAL(__primary_switched)
  	mov	x0, x20
  	bl	finalise_el2			// Prefer VHE if possible
  	ldp	x29, x30, [sp], #16
@@ -1528,7 +1602,7 @@ index d6ba3c0af..20b1a2c14 100644
  	bl	start_kernel
  	ASM_BUG()
  SYM_FUNC_END(__primary_switched)
-@@ -508,6 +535,7 @@ SYM_FUNC_START_LOCAL(__primary_switch)
+@@ -508,6 +521,7 @@ SYM_FUNC_START_LOCAL(__primary_switch)
  	adrp	x1, reserved_pg_dir
  	adrp	x2, __pi_init_idmap_pg_dir
  	bl	__enable_mmu
@@ -2370,6 +2444,199 @@ index f2c2e744e..29ad14045 100644
 +extern const struct samsung_ufs_phy_drvdata tensor_gs201_ufs_phy;
  
  #endif /* _PHY_SAMSUNG_UFS_ */
+diff --git a/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c b/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
+index 1aa977d2a..e75fa5f0d 100644
+--- a/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
++++ b/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
+@@ -2232,6 +2232,163 @@ const struct samsung_pinctrl_of_match_data gs101_of_data __initconst = {
+ 	.num_ctrl	= ARRAY_SIZE(gs101_pin_ctrl),
+ };
+ 
++/* pin banks of gs201 pin-controller (ALIVE) */
++static const struct samsung_pin_bank_data gs201_pin_alive[] = {
++	GS101_PIN_BANK_EINTW(8, 0x0, "gpa0", 0x00, 0x00),
++	GS101_PIN_BANK_EINTW(7, 0x20, "gpa1", 0x04, 0x08),
++	GS101_PIN_BANK_EINTW(4, 0x40, "gpa2", 0x08, 0x10),
++	GS101_PIN_BANK_EINTW(4, 0x60, "gpa3", 0x0c, 0x14),
++	GS101_PIN_BANK_EINTW(4, 0x80, "gpa4", 0x10, 0x18),
++	GS101_PIN_BANK_EINTW(7, 0xa0, "gpa5", 0x14, 0x1c),
++	GS101_PIN_BANK_EINTW(8, 0xc0, "gpa9", 0x18, 0x24),
++	GS101_PIN_BANK_EINTW(2, 0xe0, "gpa10", 0x1c, 0x2c),
++};
++
++/* pin banks of gs201 pin-controller (FAR_ALIVE) */
++static const struct samsung_pin_bank_data gs201_pin_far_alive[] = {
++	GS101_PIN_BANK_EINTW(8, 0x0, "gpa6", 0x00, 0x00),
++	GS101_PIN_BANK_EINTW(4, 0x20, "gpa7", 0x04, 0x08),
++	GS101_PIN_BANK_EINTW(8, 0x40, "gpa8", 0x08, 0x0c),
++	GS101_PIN_BANK_EINTW(2, 0x60, "gpa11", 0x0c, 0x14),
++};
++
++/* pin banks of gs201 pin-controller (GSACORE) */
++static const struct samsung_pin_bank_data gs201_pin_gsacore[] = {
++	GS101_PIN_BANK_EINTG(2, 0x0, "gps0", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(8, 0x20, "gps1", 0x04, 0x04),
++	GS101_PIN_BANK_EINTG(3, 0x40, "gps2", 0x08, 0x0c),
++};
++
++/* pin banks of gs201 pin-controller (GSACTRL) */
++static const struct samsung_pin_bank_data gs201_pin_gsactrl[] = {
++	GS101_PIN_BANK_EINTW(6, 0x0, "gps3", 0x00, 0x00),
++};
++
++/* pin banks of gs201 pin-controller (PERIC0) */
++static const struct samsung_pin_bank_data gs201_pin_peric0[] = {
++	GS101_PIN_BANK_EINTG(5, 0x0, "gpp0", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(4, 0x20, "gpp1", 0x04, 0x08),
++	GS101_PIN_BANK_EINTG(4, 0x40, "gpp2", 0x08, 0x0c),
++	GS101_PIN_BANK_EINTG(2, 0x60, "gpp3", 0x0c, 0x10),
++	GS101_PIN_BANK_EINTG(4, 0x80, "gpp4", 0x10, 0x14),
++	GS101_PIN_BANK_EINTG(2, 0xa0, "gpp5", 0x14, 0x18),
++	GS101_PIN_BANK_EINTG(4, 0xc0, "gpp6", 0x18, 0x1c),
++	GS101_PIN_BANK_EINTG(2, 0xe0, "gpp7", 0x1c, 0x20),
++	GS101_PIN_BANK_EINTG(4, 0x100, "gpp8", 0x20, 0x24),
++	GS101_PIN_BANK_EINTG(2, 0x120, "gpp9", 0x24, 0x28),
++	GS101_PIN_BANK_EINTG(4, 0x140, "gpp10", 0x28, 0x2c),
++	GS101_PIN_BANK_EINTG(2, 0x160, "gpp11", 0x2c, 0x30),
++	GS101_PIN_BANK_EINTG(4, 0x180, "gpp12", 0x30, 0x34),
++	GS101_PIN_BANK_EINTG(2, 0x1a0, "gpp13", 0x34, 0x38),
++	GS101_PIN_BANK_EINTG(4, 0x1c0, "gpp14", 0x38, 0x3c),
++	GS101_PIN_BANK_EINTG(2, 0x1e0, "gpp15", 0x3c, 0x40),
++	GS101_PIN_BANK_EINTG(4, 0x200, "gpp16", 0x40, 0x44),
++	GS101_PIN_BANK_EINTG(2, 0x220, "gpp17", 0x44, 0x48),
++	GS101_PIN_BANK_EINTG(4, 0x240, "gpp18", 0x48, 0x4c),
++	GS101_PIN_BANK_EINTG(5, 0x260, "gpp19", 0x4c, 0x50),
++};
++
++/* pin banks of gs201 pin-controller (PERIC1) */
++static const struct samsung_pin_bank_data gs201_pin_peric1[] = {
++	GS101_PIN_BANK_EINTG(8, 0x0, "gpp20", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(4, 0x20, "gpp21", 0x04, 0x08),
++	GS101_PIN_BANK_EINTG(2, 0x40, "gpp22", 0x08, 0x0c),
++	GS101_PIN_BANK_EINTG(8, 0x60, "gpp23", 0x0c, 0x10),
++	GS101_PIN_BANK_EINTG(4, 0x80, "gpp24", 0x10, 0x18),
++	GS101_PIN_BANK_EINTG(4, 0xa0, "gpp25", 0x14, 0x1c),
++	GS101_PIN_BANK_EINTG(5, 0xc0, "gpp26", 0x18, 0x20),
++	GS101_PIN_BANK_EINTG(4, 0xe0, "gpp27", 0x1c, 0x28),
++};
++
++/* pin banks of gs201 pin-controller (HSI1) */
++static const struct samsung_pin_bank_data gs201_pin_hsi1[] = {
++	GS101_PIN_BANK_EINTG(6, 0x0, "gph0", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(7, 0x20, "gph1", 0x04, 0x08),
++};
++
++/* pin banks of gs201 pin-controller (HSI2) */
++static const struct samsung_pin_bank_data gs201_pin_hsi2[] = {
++	GS101_PIN_BANK_EINTG(6, 0x0, "gph2", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(6, 0x20, "gph4", 0x04, 0x08),
++};
++
++/* pin banks of gs201 pin-controller (HSI2UFS) */
++static const struct samsung_pin_bank_data gs201_pin_hsi2ufs[] = {
++	GS101_PIN_BANK_EINTG(2, 0x0, "gph3", 0x00, 0x00),
++};
++
++/*
++ * Same controller order as gs101 (pinctrl0..7 aliases), plus HSI2UFS which
++ * holds gph3 (on gs101 part of HSI2).
++ */
++static const struct samsung_pin_ctrl gs201_pin_ctrl[] __initconst = {
++	{
++		/* pin banks of gs201 pin-controller (ALIVE) */
++		.pin_banks	= gs201_pin_alive,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_alive),
++		.eint_wkup_init = exynos_eint_wkup_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++		.retention_data = &no_retention_data,
++	}, {
++		/* pin banks of gs201 pin-controller (FAR_ALIVE) */
++		.pin_banks	= gs201_pin_far_alive,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_far_alive),
++		.eint_wkup_init = exynos_eint_wkup_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++		.retention_data = &no_retention_data,
++	}, {
++		/* pin banks of gs201 pin-controller (GSACORE) */
++		.pin_banks	= gs201_pin_gsacore,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_gsacore),
++	}, {
++		/* pin banks of gs201 pin-controller (GSACTRL) */
++		.pin_banks	= gs201_pin_gsactrl,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_gsactrl),
++	}, {
++		/* pin banks of gs201 pin-controller (PERIC0) */
++		.pin_banks	= gs201_pin_peric0,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_peric0),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	}, {
++		/* pin banks of gs201 pin-controller (PERIC1) */
++		.pin_banks	= gs201_pin_peric1,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_peric1),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	}, {
++		/* pin banks of gs201 pin-controller (HSI1) */
++		.pin_banks	= gs201_pin_hsi1,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_hsi1),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	}, {
++		/* pin banks of gs201 pin-controller (HSI2) */
++		.pin_banks	= gs201_pin_hsi2,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_hsi2),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	}, {
++		/* pin banks of gs201 pin-controller (HSI2UFS) */
++		.pin_banks	= gs201_pin_hsi2ufs,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_hsi2ufs),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	},
++};
++
++const struct samsung_pinctrl_of_match_data gs201_of_data __initconst = {
++	.ctrl		= gs201_pin_ctrl,
++	.num_ctrl	= ARRAY_SIZE(gs201_pin_ctrl),
++};
++
+ /* pin banks of artpec8 pin-controller (FSYS0) */
+ static const struct samsung_pin_bank_data artpec8_pin_banks0[] __initconst = {
+ 	ARTPEC_PIN_BANK_EINTG(5, 0x000, "gpf0", 0x00),
+diff --git a/drivers/pinctrl/samsung/pinctrl-samsung.c b/drivers/pinctrl/samsung/pinctrl-samsung.c
+index 646d39901..6164de835 100644
+--- a/drivers/pinctrl/samsung/pinctrl-samsung.c
++++ b/drivers/pinctrl/samsung/pinctrl-samsung.c
+@@ -1483,6 +1483,8 @@ static const struct of_device_id samsung_pinctrl_dt_match[] = {
+ 		.data = &artpec9_of_data },
+ 	{ .compatible = "google,gs101-pinctrl",
+ 		.data = &gs101_of_data },
++	{ .compatible = "google,gs201-pinctrl",
++		.data = &gs201_of_data },
+ 	{ .compatible = "samsung,exynos2200-pinctrl",
+ 		.data = &exynos2200_of_data },
+ 	{ .compatible = "samsung,exynos5433-pinctrl",
+diff --git a/drivers/pinctrl/samsung/pinctrl-samsung.h b/drivers/pinctrl/samsung/pinctrl-samsung.h
+index bb02fb49b..30dc4a614 100644
+--- a/drivers/pinctrl/samsung/pinctrl-samsung.h
++++ b/drivers/pinctrl/samsung/pinctrl-samsung.h
+@@ -406,6 +406,7 @@ extern const struct samsung_pinctrl_of_match_data exynosautov9_of_data;
+ extern const struct samsung_pinctrl_of_match_data exynosautov920_of_data;
+ extern const struct samsung_pinctrl_of_match_data fsd_of_data;
+ extern const struct samsung_pinctrl_of_match_data gs101_of_data;
++extern const struct samsung_pinctrl_of_match_data gs201_of_data;
+ extern const struct samsung_pinctrl_of_match_data s3c64xx_of_data;
+ extern const struct samsung_pinctrl_of_match_data s5pv210_of_data;
+ 
 diff --git a/drivers/soc/samsung/Makefile b/drivers/soc/samsung/Makefile
 index 636a76260..f71d91fb0 100644
 --- a/drivers/soc/samsung/Makefile

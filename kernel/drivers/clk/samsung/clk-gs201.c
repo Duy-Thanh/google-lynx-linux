@@ -5,7 +5,7 @@
  * DRAFT, generated from the downstream CAL-IF tables by scripts/calif2clk.py
  * (google-lynx-linux) and modelled on clk-gs101.c.
  *
- * DEV stage 1: CMU_TOP, CMU_APM, CMU_HSI0, CMU_HSI2 and CMU_PERIC1, registered read-only: no clk_regs (so
+ * DEV stage 1: CMU_TOP, CMU_APM, CMU_HSI0, CMU_HSI2, CMU_PERIC1 and CMU_MISC, registered read-only: no clk_regs (so
  * exynos_arm64_init_clocks() writes nothing), no automatic clock gating and
  * no bus clock enable (CLK_OF_DECLARE, no .clk_name).
  */
@@ -24,6 +24,7 @@
 #define CLKS_NR_APM	(CLK_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_GREBE_DBGCORE_IPCLKPORT_CLK + 1)
 #define CLKS_NR_HSI0	(CLK_CLK_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB31DRD_SUSPEND_CLK_26 + 1)
 #define CLKS_NR_HSI2	(CLK_CLK_BLK_HSI2_UID_RSTNSYNC_CLK_HSI2_NOC_LH_IPCLKPORT_CLK + 1)
+#define CLKS_NR_MISC	(CLK_CLK_BLK_MISC_UID_LH_AXI_SI_P_GIC_CU_IPCLKPORT_I_CLK + 1)
 #define CLKS_NR_PERIC1	(CLK_CLK_BLK_PERIC1_UID_RSTNSYNC_CLK_PERIC1_USI16_USI_IPCLKPORT_CLK + 1)
 
 /* ---- CMU_TOP ----------------------------------------------------------- */
@@ -1885,3 +1886,309 @@ static void __init gs201_cmu_apm_init(struct device_node *np)
 
 CLK_OF_DECLARE(gs201_cmu_apm, "google,gs201-cmu-apm",
 	       gs201_cmu_apm_init);
+
+/* ---- CMU_MISC ---------------------------------------------------------- */
+
+/* Register Offset definitions for CMU_MISC (0x10010000) */
+#define PLL_CON0_MUX_CLKCMU_MISC_NOC_USER                                                    0x0600
+#define PLL_CON0_MUX_CLKCMU_MISC_SSS_USER                                                    0x0610
+#define CLK_CON_DIV_DIV_CLK_MISC_GIC                                                         0x1800
+#define CLK_CON_DIV_DIV_CLK_MISC_GIC_LH                                                      0x1804
+#define CLK_CON_DIV_DIV_CLK_MISC_NOCP                                                        0x1808
+#define CLK_CON_DIV_DIV_CLK_MISC_NOCP_LH                                                     0x180c
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AST_MI_L_ICC_CLUSTER0_GIC_IPCLKPORT_I_CLK            0x2000
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AST_MI_L_IRI_GIC_CLUSTER0_CD_IPCLKPORT_I_CLK         0x2004
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AST_SI_L_ICC_CLUSTER0_GIC_CU_IPCLKPORT_I_CLK         0x2008
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AST_SI_L_IRI_GIC_CLUSTER0_IPCLKPORT_I_CLK            0x200c
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AXI_SI_P_GIC_CU_IPCLKPORT_I_CLK                      0x2010
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AXI_SI_P_MISC_CU_IPCLKPORT_I_CLK                     0x2014
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_MISC_CMU_MISC_IPCLKPORT_PCLK                            0x2018
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_OTP_CON_BIRA_IPCLKPORT_I_OSCCLK                         0x201c
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_OTP_CON_BISR_IPCLKPORT_I_OSCCLK                         0x2020
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_OTP_CON_TOP_IPCLKPORT_I_OSCCLK                          0x2024
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_PDMA1_IPCLKPORT_ACLK                                    0x2028
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_QE_PDMA1_IPCLKPORT_ACLK                                 0x202c
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_QE_PDMA1_IPCLKPORT_PCLK                                 0x2030
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_QE_SPDMA1_IPCLKPORT_ACLK                                0x2034
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_QE_SPDMA1_IPCLKPORT_PCLK                                0x2038
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_RSTNSYNC_CLK_MISC_GIC_LH_IPCLKPORT_CLK                  0x203c
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_RSTNSYNC_CLK_MISC_NOCP_LH_IPCLKPORT_CLK                 0x2040
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_RSTNSYNC_CLK_MISC_OSCCLK_IPCLKPORT_CLK                  0x2044
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_SLH_AXI_MI_P_GIC_IPCLKPORT_I_CLK                        0x2048
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_SLH_AXI_MI_P_MISC_IPCLKPORT_I_CLK                       0x204c
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_SPDMA1_IPCLKPORT_ACLK                                   0x2050
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_SSMT_PDMA1_IPCLKPORT_ACLK                               0x2054
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_SSMT_PDMA1_IPCLKPORT_PCLK                               0x2058
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_SSMT_SPDMA1_IPCLKPORT_ACLK                              0x205c
+#define CLK_CON_GAT_CLK_BLK_MISC_UID_SSMT_SPDMA1_IPCLKPORT_PCLK                              0x2060
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_ADM_AHB_G_SSS_IPCLKPORT_HCLKM                          0x2064
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_AD_APB_DIT_IPCLKPORT_PCLKM                             0x2068
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_AD_APB_PUF_IPCLKPORT_PCLKM                             0x206c
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_DIT_IPCLKPORT_ICLKL2A                                  0x2070
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_D_TZPC_MISC_IPCLKPORT_PCLK                             0x2074
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_GIC_IPCLKPORT_GICCLK                                   0x2078
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_GPC_MISC_IPCLKPORT_PCLK                                0x207c
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_ACEL_SI_D_MISC_IPCLKPORT_I_CLK                      0x2080
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AST_MI_L_ICC_CLUSTER0_GIC_CU_IPCLKPORT_I_CLK        0x2084
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AST_SI_L_IRI_GIC_CLUSTER0_CD_IPCLKPORT_I_CLK        0x2088
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AXI_MI_ID_SSS_IPCLKPORT_I_CLK                       0x208c
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AXI_MI_P_GIC_CU_IPCLKPORT_I_CLK                     0x2090
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AXI_MI_P_MISC_CU_IPCLKPORT_I_CLK                    0x2094
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AXI_SI_ID_SSS_IPCLKPORT_I_CLK                       0x2098
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_MCT_IPCLKPORT_PCLK                                     0x209c
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_OTP_CON_BIRA_IPCLKPORT_PCLK                            0x20a0
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_OTP_CON_BISR_IPCLKPORT_PCLK                            0x20a4
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_OTP_CON_TOP_IPCLKPORT_PCLK                             0x20a8
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_PDMA0_IPCLKPORT_ACLK                                   0x20ac
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_PPMU_MISC_IPCLKPORT_ACLK                               0x20b0
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_PPMU_MISC_IPCLKPORT_PCLK                               0x20b4
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_PUF_IPCLKPORT_I_CLK                                    0x20b8
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_DIT_IPCLKPORT_ACLK                                  0x20bc
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_DIT_IPCLKPORT_PCLK                                  0x20c0
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_PDMA0_IPCLKPORT_ACLK                                0x20c4
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_PDMA0_IPCLKPORT_PCLK                                0x20c8
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_RTIC_IPCLKPORT_ACLK                                 0x20cc
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_RTIC_IPCLKPORT_PCLK                                 0x20d0
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_SPDMA0_IPCLKPORT_ACLK                               0x20d4
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_SPDMA0_IPCLKPORT_PCLK                               0x20d8
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_SSS_IPCLKPORT_ACLK                                  0x20dc
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_SSS_IPCLKPORT_PCLK                                  0x20e0
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_GIC_IPCLKPORT_CLK                    0x20e4
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_NOCD_IPCLKPORT_CLK                   0x20e8
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_NOCP_IPCLKPORT_CLK                   0x20ec
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_SSS_IPCLKPORT_CLK                    0x20f0
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_RTIC_IPCLKPORT_I_ACLK                                  0x20f4
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_RTIC_IPCLKPORT_I_PCLK                                  0x20f8
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SPDMA0_IPCLKPORT_ACLK                                  0x20fc
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_DIT_IPCLKPORT_ACLK                                0x2100
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_DIT_IPCLKPORT_PCLK                                0x2104
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_PDMA0_IPCLKPORT_ACLK                              0x2108
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_PDMA0_IPCLKPORT_PCLK                              0x210c
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_RTIC_IPCLKPORT_ACLK                               0x2110
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_RTIC_IPCLKPORT_PCLK                               0x2114
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_SPDMA0_IPCLKPORT_ACLK                             0x2118
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_SPDMA0_IPCLKPORT_PCLK                             0x211c
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_SSS_IPCLKPORT_ACLK                                0x2120
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_SSS_IPCLKPORT_PCLK                                0x2124
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSS_IPCLKPORT_I_ACLK                                   0x2128
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SSS_IPCLKPORT_I_PCLK                                   0x212c
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SYSMMU_MISC_IPCLKPORT_CLK_S2                           0x2130
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SYSMMU_SSS_IPCLKPORT_CLK_S1                            0x2134
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_SYSREG_MISC_IPCLKPORT_PCLK                             0x2138
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_TMU_SUB_IPCLKPORT_PCLK                                 0x213c
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_TMU_TOP_IPCLKPORT_PCLK                                 0x2140
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_WDT_CLUSTER0_IPCLKPORT_PCLK                            0x2144
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_WDT_CLUSTER1_IPCLKPORT_PCLK                            0x2148
+#define CLK_CON_GAT_GOUT_BLK_MISC_UID_XIU_D_MISC_IPCLKPORT_ACLK                              0x214c
+
+/* List of parent clocks for Muxes in CMU_MISC */
+PNAME(mout_clkcmu_misc_noc_user_p) = { "oscclk", "clkcmu_misc_noc" };
+PNAME(mout_clkcmu_misc_sss_user_p) = { "oscclk", "clkcmu_misc_sss" };
+
+static const struct samsung_mux_clock misc_mux_clks[] __initconst = {
+	MUX(CLK_MOUT_CLKCMU_MISC_NOC_USER, "mout_clkcmu_misc_noc_user", mout_clkcmu_misc_noc_user_p,
+	    PLL_CON0_MUX_CLKCMU_MISC_NOC_USER, 4, 1),
+	MUX(CLK_MOUT_CLKCMU_MISC_SSS_USER, "mout_clkcmu_misc_sss_user", mout_clkcmu_misc_sss_user_p,
+	    PLL_CON0_MUX_CLKCMU_MISC_SSS_USER, 4, 1),
+};
+
+static const struct samsung_div_clock misc_div_clks[] __initconst = {
+	DIV(CLK_DOUT_CLK_MISC_NOCP, "dout_clk_misc_nocp", "mout_clkcmu_misc_noc_user",
+	    CLK_CON_DIV_DIV_CLK_MISC_NOCP, 0, 3),
+	DIV(CLK_DOUT_CLK_MISC_GIC, "dout_clk_misc_gic", "mout_clkcmu_misc_noc_user",
+	    CLK_CON_DIV_DIV_CLK_MISC_GIC, 0, 3),
+	DIV(CLK_DOUT_CLK_MISC_GIC_LH, "dout_clk_misc_gic_lh", "dout_clk_misc_gic",
+	    CLK_CON_DIV_DIV_CLK_MISC_GIC_LH, 0, 3),
+	DIV(CLK_DOUT_CLK_MISC_NOCP_LH, "dout_clk_misc_nocp_lh", "dout_clk_misc_nocp",
+	    CLK_CON_DIV_DIV_CLK_MISC_NOCP_LH, 0, 3),
+};
+
+static const struct samsung_gate_clock misc_gate_clks[] __initconst = {
+	GATE(CLK_GOUT_BLK_MISC_UID_SYSREG_MISC_IPCLKPORT_PCLK, "gout_blk_misc_uid_sysreg_misc_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SYSREG_MISC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_WDT_CLUSTER1_IPCLKPORT_PCLK, "gout_blk_misc_uid_wdt_cluster1_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_WDT_CLUSTER1_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_WDT_CLUSTER0_IPCLKPORT_PCLK, "gout_blk_misc_uid_wdt_cluster0_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_WDT_CLUSTER0_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_NOCP_IPCLKPORT_CLK, "gout_blk_misc_uid_rstnsync_clk_misc_nocp_ipclkport_clk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_NOCP_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_RSTNSYNC_CLK_MISC_OSCCLK_IPCLKPORT_CLK, "clk_blk_misc_uid_rstnsync_clk_misc_oscclk_ipclkport_clk", "oscclk",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_RSTNSYNC_CLK_MISC_OSCCLK_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_GIC_IPCLKPORT_CLK, "gout_blk_misc_uid_rstnsync_clk_misc_gic_ipclkport_clk", "dout_clk_misc_gic",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_GIC_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_OTP_CON_BIRA_IPCLKPORT_PCLK, "gout_blk_misc_uid_otp_con_bira_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_OTP_CON_BIRA_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_GIC_IPCLKPORT_GICCLK, "gout_blk_misc_uid_gic_ipclkport_gicclk", "dout_clk_misc_gic",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_GIC_IPCLKPORT_GICCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_MCT_IPCLKPORT_PCLK, "gout_blk_misc_uid_mct_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_MCT_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_OTP_CON_TOP_IPCLKPORT_PCLK, "gout_blk_misc_uid_otp_con_top_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_OTP_CON_TOP_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_D_TZPC_MISC_IPCLKPORT_PCLK, "gout_blk_misc_uid_d_tzpc_misc_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_D_TZPC_MISC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_TMU_SUB_IPCLKPORT_PCLK, "gout_blk_misc_uid_tmu_sub_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_TMU_SUB_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_TMU_TOP_IPCLKPORT_PCLK, "gout_blk_misc_uid_tmu_top_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_TMU_TOP_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_OTP_CON_BIRA_IPCLKPORT_I_OSCCLK, "clk_blk_misc_uid_otp_con_bira_ipclkport_i_oscclk", "oscclk",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_OTP_CON_BIRA_IPCLKPORT_I_OSCCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_OTP_CON_BISR_IPCLKPORT_I_OSCCLK, "clk_blk_misc_uid_otp_con_bisr_ipclkport_i_oscclk", "oscclk",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_OTP_CON_BISR_IPCLKPORT_I_OSCCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_OTP_CON_TOP_IPCLKPORT_I_OSCCLK, "clk_blk_misc_uid_otp_con_top_ipclkport_i_oscclk", "oscclk",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_OTP_CON_TOP_IPCLKPORT_I_OSCCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_OTP_CON_BISR_IPCLKPORT_PCLK, "gout_blk_misc_uid_otp_con_bisr_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_OTP_CON_BISR_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_DIT_IPCLKPORT_ICLKL2A, "gout_blk_misc_uid_dit_ipclkport_iclkl2a", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_DIT_IPCLKPORT_ICLKL2A, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_LH_AXI_MI_P_MISC_CU_IPCLKPORT_I_CLK, "gout_blk_misc_uid_lh_axi_mi_p_misc_cu_ipclkport_i_clk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AXI_MI_P_MISC_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_LH_ACEL_SI_D_MISC_IPCLKPORT_I_CLK, "gout_blk_misc_uid_lh_acel_si_d_misc_ipclkport_i_clk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_ACEL_SI_D_MISC_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_NOCD_IPCLKPORT_CLK, "gout_blk_misc_uid_rstnsync_clk_misc_nocd_ipclkport_clk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_NOCD_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_PDMA0_IPCLKPORT_ACLK, "gout_blk_misc_uid_pdma0_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_PDMA0_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_PPMU_MISC_IPCLKPORT_ACLK, "gout_blk_misc_uid_ppmu_misc_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_PPMU_MISC_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_PPMU_MISC_IPCLKPORT_PCLK, "gout_blk_misc_uid_ppmu_misc_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_PPMU_MISC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_DIT_IPCLKPORT_ACLK, "gout_blk_misc_uid_qe_dit_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_DIT_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_DIT_IPCLKPORT_PCLK, "gout_blk_misc_uid_qe_dit_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_DIT_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_PDMA0_IPCLKPORT_ACLK, "gout_blk_misc_uid_qe_pdma0_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_PDMA0_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_PDMA0_IPCLKPORT_PCLK, "gout_blk_misc_uid_qe_pdma0_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_PDMA0_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_MISC_CMU_MISC_IPCLKPORT_PCLK, "clk_blk_misc_uid_misc_cmu_misc_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_MISC_CMU_MISC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_RTIC_IPCLKPORT_ACLK, "gout_blk_misc_uid_qe_rtic_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_RTIC_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_RTIC_IPCLKPORT_PCLK, "gout_blk_misc_uid_qe_rtic_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_RTIC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_SPDMA0_IPCLKPORT_ACLK, "gout_blk_misc_uid_qe_spdma0_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_SPDMA0_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_SPDMA0_IPCLKPORT_PCLK, "gout_blk_misc_uid_qe_spdma0_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_SPDMA0_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_SSS_IPCLKPORT_PCLK, "gout_blk_misc_uid_qe_sss_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_SSS_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_RTIC_IPCLKPORT_I_ACLK, "gout_blk_misc_uid_rtic_ipclkport_i_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_RTIC_IPCLKPORT_I_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_RTIC_IPCLKPORT_I_PCLK, "gout_blk_misc_uid_rtic_ipclkport_i_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_RTIC_IPCLKPORT_I_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SPDMA0_IPCLKPORT_ACLK, "gout_blk_misc_uid_spdma0_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SPDMA0_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSS_IPCLKPORT_I_PCLK, "gout_blk_misc_uid_sss_ipclkport_i_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSS_IPCLKPORT_I_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_SSS_IPCLKPORT_PCLK, "gout_blk_misc_uid_ssmt_sss_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_SSS_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_GPC_MISC_IPCLKPORT_PCLK, "gout_blk_misc_uid_gpc_misc_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_GPC_MISC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_AD_APB_DIT_IPCLKPORT_PCLKM, "gout_blk_misc_uid_ad_apb_dit_ipclkport_pclkm", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_AD_APB_DIT_IPCLKPORT_PCLKM, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_ADM_AHB_G_SSS_IPCLKPORT_HCLKM, "gout_blk_misc_uid_adm_ahb_g_sss_ipclkport_hclkm", "mout_clkcmu_misc_sss_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_ADM_AHB_G_SSS_IPCLKPORT_HCLKM, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_AD_APB_PUF_IPCLKPORT_PCLKM, "gout_blk_misc_uid_ad_apb_puf_ipclkport_pclkm", "mout_clkcmu_misc_sss_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_AD_APB_PUF_IPCLKPORT_PCLKM, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_LH_AST_MI_L_ICC_CLUSTER0_GIC_CU_IPCLKPORT_I_CLK, "gout_blk_misc_uid_lh_ast_mi_l_icc_cluster0_gic_cu_ipclkport_i_clk", "dout_clk_misc_gic",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AST_MI_L_ICC_CLUSTER0_GIC_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_LH_AXI_MI_ID_SSS_IPCLKPORT_I_CLK, "gout_blk_misc_uid_lh_axi_mi_id_sss_ipclkport_i_clk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AXI_MI_ID_SSS_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_LH_AST_SI_L_IRI_GIC_CLUSTER0_CD_IPCLKPORT_I_CLK, "gout_blk_misc_uid_lh_ast_si_l_iri_gic_cluster0_cd_ipclkport_i_clk", "dout_clk_misc_gic",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AST_SI_L_IRI_GIC_CLUSTER0_CD_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_LH_AXI_SI_ID_SSS_IPCLKPORT_I_CLK, "gout_blk_misc_uid_lh_axi_si_id_sss_ipclkport_i_clk", "mout_clkcmu_misc_sss_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AXI_SI_ID_SSS_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_PUF_IPCLKPORT_I_CLK, "gout_blk_misc_uid_puf_ipclkport_i_clk", "mout_clkcmu_misc_sss_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_PUF_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_QE_SSS_IPCLKPORT_ACLK, "gout_blk_misc_uid_qe_sss_ipclkport_aclk", "mout_clkcmu_misc_sss_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_QE_SSS_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_SSS_IPCLKPORT_CLK, "gout_blk_misc_uid_rstnsync_clk_misc_sss_ipclkport_clk", "mout_clkcmu_misc_sss_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_RSTNSYNC_CLK_MISC_SSS_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSS_IPCLKPORT_I_ACLK, "gout_blk_misc_uid_sss_ipclkport_i_aclk", "mout_clkcmu_misc_sss_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSS_IPCLKPORT_I_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_XIU_D_MISC_IPCLKPORT_ACLK, "gout_blk_misc_uid_xiu_d_misc_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_XIU_D_MISC_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SYSMMU_MISC_IPCLKPORT_CLK_S2, "gout_blk_misc_uid_sysmmu_misc_ipclkport_clk_s2", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SYSMMU_MISC_IPCLKPORT_CLK_S2, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SYSMMU_SSS_IPCLKPORT_CLK_S1, "gout_blk_misc_uid_sysmmu_sss_ipclkport_clk_s1", "mout_clkcmu_misc_sss_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SYSMMU_SSS_IPCLKPORT_CLK_S1, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_LH_AXI_MI_P_GIC_CU_IPCLKPORT_I_CLK, "gout_blk_misc_uid_lh_axi_mi_p_gic_cu_ipclkport_i_clk", "dout_clk_misc_gic",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_LH_AXI_MI_P_GIC_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_SSS_IPCLKPORT_ACLK, "gout_blk_misc_uid_ssmt_sss_ipclkport_aclk", "mout_clkcmu_misc_sss_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_SSS_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_RTIC_IPCLKPORT_ACLK, "gout_blk_misc_uid_ssmt_rtic_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_RTIC_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_RTIC_IPCLKPORT_PCLK, "gout_blk_misc_uid_ssmt_rtic_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_RTIC_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_SPDMA0_IPCLKPORT_ACLK, "gout_blk_misc_uid_ssmt_spdma0_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_SPDMA0_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_SPDMA0_IPCLKPORT_PCLK, "gout_blk_misc_uid_ssmt_spdma0_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_SPDMA0_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_PDMA0_IPCLKPORT_ACLK, "gout_blk_misc_uid_ssmt_pdma0_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_PDMA0_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_PDMA0_IPCLKPORT_PCLK, "gout_blk_misc_uid_ssmt_pdma0_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_PDMA0_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_DIT_IPCLKPORT_ACLK, "gout_blk_misc_uid_ssmt_dit_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_DIT_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_MISC_UID_SSMT_DIT_IPCLKPORT_PCLK, "gout_blk_misc_uid_ssmt_dit_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_GOUT_BLK_MISC_UID_SSMT_DIT_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_RSTNSYNC_CLK_MISC_GIC_LH_IPCLKPORT_CLK, "clk_blk_misc_uid_rstnsync_clk_misc_gic_lh_ipclkport_clk", "dout_clk_misc_gic_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_RSTNSYNC_CLK_MISC_GIC_LH_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_RSTNSYNC_CLK_MISC_NOCP_LH_IPCLKPORT_CLK, "clk_blk_misc_uid_rstnsync_clk_misc_nocp_lh_ipclkport_clk", "dout_clk_misc_nocp_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_RSTNSYNC_CLK_MISC_NOCP_LH_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_LH_AST_MI_L_IRI_GIC_CLUSTER0_CD_IPCLKPORT_I_CLK, "clk_blk_misc_uid_lh_ast_mi_l_iri_gic_cluster0_cd_ipclkport_i_clk", "dout_clk_misc_gic_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AST_MI_L_IRI_GIC_CLUSTER0_CD_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_LH_AST_SI_L_IRI_GIC_CLUSTER0_IPCLKPORT_I_CLK, "clk_blk_misc_uid_lh_ast_si_l_iri_gic_cluster0_ipclkport_i_clk", "dout_clk_misc_gic_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AST_SI_L_IRI_GIC_CLUSTER0_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_LH_AST_MI_L_ICC_CLUSTER0_GIC_IPCLKPORT_I_CLK, "clk_blk_misc_uid_lh_ast_mi_l_icc_cluster0_gic_ipclkport_i_clk", "dout_clk_misc_gic_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AST_MI_L_ICC_CLUSTER0_GIC_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_LH_AST_SI_L_ICC_CLUSTER0_GIC_CU_IPCLKPORT_I_CLK, "clk_blk_misc_uid_lh_ast_si_l_icc_cluster0_gic_cu_ipclkport_i_clk", "dout_clk_misc_gic_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AST_SI_L_ICC_CLUSTER0_GIC_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_SLH_AXI_MI_P_MISC_IPCLKPORT_I_CLK, "clk_blk_misc_uid_slh_axi_mi_p_misc_ipclkport_i_clk", "dout_clk_misc_nocp_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_SLH_AXI_MI_P_MISC_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_LH_AXI_SI_P_MISC_CU_IPCLKPORT_I_CLK, "clk_blk_misc_uid_lh_axi_si_p_misc_cu_ipclkport_i_clk", "dout_clk_misc_nocp_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AXI_SI_P_MISC_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_SPDMA1_IPCLKPORT_ACLK, "clk_blk_misc_uid_spdma1_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_SPDMA1_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_QE_PDMA1_IPCLKPORT_PCLK, "clk_blk_misc_uid_qe_pdma1_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_QE_PDMA1_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_QE_PDMA1_IPCLKPORT_ACLK, "clk_blk_misc_uid_qe_pdma1_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_QE_PDMA1_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_QE_SPDMA1_IPCLKPORT_ACLK, "clk_blk_misc_uid_qe_spdma1_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_QE_SPDMA1_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_QE_SPDMA1_IPCLKPORT_PCLK, "clk_blk_misc_uid_qe_spdma1_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_QE_SPDMA1_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_SSMT_PDMA1_IPCLKPORT_ACLK, "clk_blk_misc_uid_ssmt_pdma1_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_SSMT_PDMA1_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_SSMT_PDMA1_IPCLKPORT_PCLK, "clk_blk_misc_uid_ssmt_pdma1_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_SSMT_PDMA1_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_SSMT_SPDMA1_IPCLKPORT_ACLK, "clk_blk_misc_uid_ssmt_spdma1_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_SSMT_SPDMA1_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_SSMT_SPDMA1_IPCLKPORT_PCLK, "clk_blk_misc_uid_ssmt_spdma1_ipclkport_pclk", "dout_clk_misc_nocp",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_SSMT_SPDMA1_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_PDMA1_IPCLKPORT_ACLK, "clk_blk_misc_uid_pdma1_ipclkport_aclk", "mout_clkcmu_misc_noc_user",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_PDMA1_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_SLH_AXI_MI_P_GIC_IPCLKPORT_I_CLK, "clk_blk_misc_uid_slh_axi_mi_p_gic_ipclkport_i_clk", "dout_clk_misc_gic_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_SLH_AXI_MI_P_GIC_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_CLK_BLK_MISC_UID_LH_AXI_SI_P_GIC_CU_IPCLKPORT_I_CLK, "clk_blk_misc_uid_lh_axi_si_p_gic_cu_ipclkport_i_clk", "dout_clk_misc_gic_lh",
+	     CLK_CON_GAT_CLK_BLK_MISC_UID_LH_AXI_SI_P_GIC_CU_IPCLKPORT_I_CLK, 21, 0, 0),
+};
+
+static const struct samsung_cmu_info misc_cmu_info __initconst = {
+	.mux_clks		= misc_mux_clks,
+	.nr_mux_clks		= ARRAY_SIZE(misc_mux_clks),
+	.div_clks		= misc_div_clks,
+	.nr_div_clks		= ARRAY_SIZE(misc_div_clks),
+	.gate_clks		= misc_gate_clks,
+	.nr_gate_clks		= ARRAY_SIZE(misc_gate_clks),
+	.nr_clk_ids		= CLKS_NR_MISC,
+	/* DEV stage 1: read-only, see the top of the file. */
+};
+
+static void __init gs201_cmu_misc_init(struct device_node *np)
+{
+	exynos_arm64_register_cmu(NULL, np, &misc_cmu_info);
+}
+
+CLK_OF_DECLARE(gs201_cmu_misc, "google,gs201-cmu-misc",
+	       gs201_cmu_misc_init);

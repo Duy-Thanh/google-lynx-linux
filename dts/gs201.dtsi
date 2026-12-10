@@ -675,21 +675,48 @@
 			clock-names = "oscclk", "bus", "ip";
 		};
 
+		cmu_misc: clock-controller@10010000 {
+			/* DEV stage 1: registered read-only */
+			compatible = "google,gs201-cmu-misc";
+			reg = <0x10010000 0x10000>;
+			#clock-cells = <1>;
+
+			clocks = <&ext_24_5m>,
+				 <&cmu_top CLK_CLKCMU_MISC_NOC>,
+				 <&cmu_top CLK_CLKCMU_MISC_SSS>;
+			clock-names = "oscclk", "bus", "sss";
+		};
+
+		watchdog_cl0: watchdog@10060000 {
+			compatible = "google,gs201-wdt", "google,gs101-wdt";
+			reg = <0x10060000 0x100>;
+			interrupts = <GIC_SPI 797 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&cmu_misc CLK_GOUT_BLK_MISC_UID_WDT_CLUSTER0_IPCLKPORT_PCLK>,
+				 <&ext_24_5m>;
+			clock-names = "watchdog", "watchdog_src";
+			samsung,syscon-phandle = <&pmu_system_controller>;
+			samsung,cluster-index = <0>;
+		};
+
+		watchdog_cl1: watchdog@10070000 {
+			compatible = "google,gs201-wdt", "google,gs101-wdt";
+			reg = <0x10070000 0x100>;
+			interrupts = <GIC_SPI 798 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&cmu_misc CLK_GOUT_BLK_MISC_UID_WDT_CLUSTER1_IPCLKPORT_PCLK>,
+				 <&ext_24_5m>;
+			clock-names = "watchdog", "watchdog_src";
+			samsung,syscon-phandle = <&pmu_system_controller>;
+			samsung,cluster-index = <1>;
+		};
+
 		pinctrl_gpio_alive: pinctrl@180d0000 {
-			/*
-			 * GPIO_ALIVE. Bank layout (pins, 0x20 stride, EINT offsets) matches gs101,
-			 * verified on lynx: gpa9 CON 0xf00000f0 (pin 7 = EINT, TCPC IRQ),
-			 * EINT_CON/MASK/PEND of gpa9 at +0x718/+0x918/+0xa18. IRQs are the gs201
-			 * ones (downstream IRQ_ALIVE_EINTn). DEV: gs101 compatible, alias
-			 * pinctrl0 selects the ALIVE bank table.
-			 */
-			compatible = "google,gs101-pinctrl";
+			compatible = "google,gs201-pinctrl";
 			reg = <0x180d0000 0x1000>;
 			clocks = <&cmu_apm CLK_GOUT_BLK_APM_UID_APBIF_GPIO_ALIVE_IPCLKPORT_PCLK>;
 			clock-names = "pclk";
 
 			wakeup-interrupt-controller {
-				compatible = "google,gs101-wakeup-eint",
+				compatible = "google,gs201-wakeup-eint",
 					     "samsung,exynos850-wakeup-eint",
 					     "samsung,exynos7-wakeup-eint";
 			};
@@ -728,7 +755,6 @@
 				#gpio-cells = <2>;
 				interrupt-controller;
 				#interrupt-cells = <2>;
-				/* 5 pins, downstream lists IRQs for pins 0-3 only (no ALIVE_EINT19) */
 				interrupts = <GIC_SPI 15 IRQ_TYPE_LEVEL_HIGH 0>,
 					     <GIC_SPI 16 IRQ_TYPE_LEVEL_HIGH 0>,
 					     <GIC_SPI 17 IRQ_TYPE_LEVEL_HIGH 0>,
