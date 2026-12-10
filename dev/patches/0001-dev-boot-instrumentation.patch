@@ -11,10 +11,10 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..bd7155ad7
+index 000000000..efb6d9fba
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
-@@ -0,0 +1,357 @@
+@@ -0,0 +1,359 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Google Pixel 7a (lynx)
@@ -334,13 +334,15 @@ index 000000000..bd7155ad7
 +
 +	/*
 +	 * MAX77759 fuel gauge (ModelGauge m5, DevName 0x6200), DEV stage 3a-2:
-+	 * read-only power_supply. RSense 5 mOhm (downstream maxim,rsense-default
-+	 * = <500> in 10 uOhm units). FG_INT_L is gpa9-3, not used yet.
++	 * mainline max17042 driver, as gs101-pixel-common.dtsi. RSense 5 mOhm
++	 * (downstream maxim,rsense-default = <500> in 10 uOhm units). FG_INT_L
++	 * is gpa9-3, not wired yet: without an IRQ the driver only writes
++	 * SALRT_Th = 0xff00 (SoC alerts off) at probe.
 +	 */
 +	fuel-gauge@36 {
 +		compatible = "maxim,max77759-fg";
 +		reg = <0x36>;
-+		maxim,rsense-microohm = <5000>;
++		shunt-resistor-micro-ohms = <5000>;
 +	};
 +};
 +
@@ -374,10 +376,10 @@ index 000000000..bd7155ad7
 +};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..c4221cad7
+index 000000000..c03427d64
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,672 @@
+@@ -0,0 +1,934 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -392,6 +394,7 @@ index 000000000..c4221cad7
 +
 +#include <dt-bindings/clock/google,gs201.h>
 +#include <dt-bindings/interrupt-controller/arm-gic.h>
++#include <dt-bindings/thermal/thermal.h>
 +#include <dt-bindings/soc/samsung,exynos-usi.h>
 +
 +/ {
@@ -498,6 +501,9 @@ index 000000000..c4221cad7
 +			compatible = "arm,cortex-a55";
 +			reg = <0x0000>;
 +			enable-method = "psci";
++			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
++			operating-points-v2 = <&cpucl0_opp_table>;
++			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <250>;
 +		};
 +
@@ -506,6 +512,9 @@ index 000000000..c4221cad7
 +			compatible = "arm,cortex-a55";
 +			reg = <0x0100>;
 +			enable-method = "psci";
++			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
++			operating-points-v2 = <&cpucl0_opp_table>;
++			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <250>;
 +		};
 +
@@ -514,6 +523,9 @@ index 000000000..c4221cad7
 +			compatible = "arm,cortex-a55";
 +			reg = <0x0200>;
 +			enable-method = "psci";
++			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
++			operating-points-v2 = <&cpucl0_opp_table>;
++			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <250>;
 +		};
 +
@@ -522,6 +534,9 @@ index 000000000..c4221cad7
 +			compatible = "arm,cortex-a55";
 +			reg = <0x0300>;
 +			enable-method = "psci";
++			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
++			operating-points-v2 = <&cpucl0_opp_table>;
++			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <250>;
 +		};
 +
@@ -530,6 +545,9 @@ index 000000000..c4221cad7
 +			compatible = "arm,cortex-a78";
 +			reg = <0x0400>;
 +			enable-method = "psci";
++			clocks = <&acpm_ipc 3>;	/* ACPM DVFS CPUCL1 */
++			operating-points-v2 = <&cpucl1_opp_table>;
++			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <927>;
 +		};
 +
@@ -538,6 +556,9 @@ index 000000000..c4221cad7
 +			compatible = "arm,cortex-a78";
 +			reg = <0x0500>;
 +			enable-method = "psci";
++			clocks = <&acpm_ipc 3>;	/* ACPM DVFS CPUCL1 */
++			operating-points-v2 = <&cpucl1_opp_table>;
++			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <927>;
 +		};
 +
@@ -546,6 +567,9 @@ index 000000000..c4221cad7
 +			compatible = "arm,cortex-x1";
 +			reg = <0x0600>;
 +			enable-method = "psci";
++			clocks = <&acpm_ipc 4>;	/* ACPM DVFS CPUCL2 */
++			operating-points-v2 = <&cpucl2_opp_table>;
++			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <1024>;
 +		};
 +
@@ -554,8 +578,203 @@ index 000000000..c4221cad7
 +			compatible = "arm,cortex-x1";
 +			reg = <0x0700>;
 +			enable-method = "psci";
++			clocks = <&acpm_ipc 4>;	/* ACPM DVFS CPUCL2 */
++			operating-points-v2 = <&cpucl2_opp_table>;
++			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <1024>;
 +		};
++	};
++
++	/*
++	 * DEV stage 3c-2: CPU OPPs = scaling_available_frequencies of stock
++	 * Android on lynx (read via adb, Dec 2026). Voltage is handled by APM
++	 * (ACPM DVFS), so no opp-microvolt. DEV stage 3c-3: the big clusters
++	 * stop at the downstream resume-freq for now. Higher Android OPPs
++	 * (CL1 1999/2130/2253/2348, CL2 2048/2188/2252/2401/2507/2630/2704/
++	 * 2802/2850 MHz) are left out: as turbo-mode OPPs they still counted as
++	 * cpufreq cooling states, so the first throttle steps did nothing.
++	 */
++	cpucl0_opp_table: opp-table-0 {
++		compatible = "operating-points-v2";
++		opp-shared;
++
++		opp-300000000 {
++			opp-hz = /bits/ 64 <300000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-574000000 {
++			opp-hz = /bits/ 64 <574000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-738000000 {
++			opp-hz = /bits/ 64 <738000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-930000000 {
++			opp-hz = /bits/ 64 <930000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1098000000 {
++			opp-hz = /bits/ 64 <1098000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1197000000 {
++			opp-hz = /bits/ 64 <1197000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1328000000 {
++			opp-hz = /bits/ 64 <1328000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1401000000 {
++			opp-hz = /bits/ 64 <1401000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1598000000 {
++			opp-hz = /bits/ 64 <1598000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1704000000 {
++			opp-hz = /bits/ 64 <1704000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1803000000 {
++			opp-hz = /bits/ 64 <1803000000>;
++			clock-latency-ns = <500000>;
++		};
++	};
++
++	cpucl1_opp_table: opp-table-1 {
++		compatible = "operating-points-v2";
++		opp-shared;
++
++		opp-400000000 {
++			opp-hz = /bits/ 64 <400000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-553000000 {
++			opp-hz = /bits/ 64 <553000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-696000000 {
++			opp-hz = /bits/ 64 <696000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-799000000 {
++			opp-hz = /bits/ 64 <799000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-910000000 {
++			opp-hz = /bits/ 64 <910000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1024000000 {
++			opp-hz = /bits/ 64 <1024000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1197000000 {
++			opp-hz = /bits/ 64 <1197000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1328000000 {
++			opp-hz = /bits/ 64 <1328000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1491000000 {
++			opp-hz = /bits/ 64 <1491000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1663000000 {
++			opp-hz = /bits/ 64 <1663000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1836000000 {
++			opp-hz = /bits/ 64 <1836000000>;
++			clock-latency-ns = <500000>;
++		};
++
++
++
++
++	};
++
++	cpucl2_opp_table: opp-table-2 {
++		compatible = "operating-points-v2";
++		opp-shared;
++
++		opp-500000000 {
++			opp-hz = /bits/ 64 <500000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-851000000 {
++			opp-hz = /bits/ 64 <851000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-984000000 {
++			opp-hz = /bits/ 64 <984000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1106000000 {
++			opp-hz = /bits/ 64 <1106000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1277000000 {
++			opp-hz = /bits/ 64 <1277000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1426000000 {
++			opp-hz = /bits/ 64 <1426000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1582000000 {
++			opp-hz = /bits/ 64 <1582000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1745000000 {
++			opp-hz = /bits/ 64 <1745000000>;
++			clock-latency-ns = <500000>;
++		};
++
++		opp-1826000000 {
++			opp-hz = /bits/ 64 <1826000000>;
++			clock-latency-ns = <500000>;
++		};
++
++
++
++
++
++
++
++
++
 +	};
 +
 +	/* ect node is required to be present by bootloader (as on gs101) */
@@ -577,48 +796,93 @@ index 000000000..c4221cad7
 +
 +	/*
 +	 * DEV stage 3b-2: SoC temperatures read over ACPM (read-only, APM keeps
-+	 * owning the TMU). Only a critical trip at 115 C (downstream
-+	 * pause_threshold) as a last-resort shutdown; no cooling yet.
++	 * owning the TMU). Critical trip at 115 C (downstream pause_threshold)
++	 * as a last-resort shutdown. DEV stage 3c-3: CPU zones also have a
++	 * passive trip at 85 C throttling their cluster through cpufreq.
 +	 */
 +	thermal-zones {
 +		big-thermal {
-+			polling-delay-passive = <0>;
++			polling-delay-passive = <250>;
 +			polling-delay = <1000>;
 +			thermal-sensors = <&acpm_ipc 0>;
 +
 +			trips {
++				big_passive: big-passive {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
 +				big_crit: big-critical {
 +					temperature = <115000>;
 +					hysteresis = <0>;
 +					type = "critical";
 +				};
 +			};
++
++			cooling-maps {
++				map0 {
++					trip = <&big_passive>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
 +		};
 +
 +		mid-thermal {
-+			polling-delay-passive = <0>;
++			polling-delay-passive = <250>;
 +			polling-delay = <1000>;
 +			thermal-sensors = <&acpm_ipc 1>;
 +
 +			trips {
++				mid_passive: mid-passive {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
 +				mid_crit: mid-critical {
 +					temperature = <115000>;
 +					hysteresis = <0>;
 +					type = "critical";
 +				};
 +			};
++
++			cooling-maps {
++				map0 {
++					trip = <&mid_passive>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
 +		};
 +
 +		little-thermal {
-+			polling-delay-passive = <0>;
++			polling-delay-passive = <250>;
 +			polling-delay = <1000>;
 +			thermal-sensors = <&acpm_ipc 2>;
 +
 +			trips {
++				little_passive: little-passive {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
 +				little_crit: little-critical {
 +					temperature = <115000>;
 +					hysteresis = <0>;
 +					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&little_passive>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++						 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
 +				};
 +			};
 +		};
@@ -1975,161 +2239,6 @@ index f2c2e744e..29ad14045 100644
 +extern const struct samsung_ufs_phy_drvdata tensor_gs201_ufs_phy;
  
  #endif /* _PHY_SAMSUNG_UFS_ */
-diff --git a/drivers/power/supply/max1720x_battery.c b/drivers/power/supply/max1720x_battery.c
-index 4686b871b..d97457e47 100644
---- a/drivers/power/supply/max1720x_battery.c
-+++ b/drivers/power/supply/max1720x_battery.c
-@@ -10,8 +10,10 @@
- #include <linux/bitfield.h>
- #include <linux/i2c.h>
- #include <linux/module.h>
-+#include <linux/of.h>
- #include <linux/nvmem-provider.h>
- #include <linux/power_supply.h>
-+#include <linux/property.h>
- #include <linux/regmap.h>
- 
- #include <linux/unaligned.h>
-@@ -37,6 +39,10 @@
- #define MAX172XX_REPCAP			0x05	/* Average capacity */
- #define MAX172XX_REPSOC			0x06	/* Percentage of charge */
- #define MAX172XX_TEMP			0x08	/* Temperature */
-+#define MAX172XX_VCELL			0x09	/* Cell voltage, 78.125 uV/LSB */
-+#define MAX77759_FG_TASKPERIOD		0x3C	/* m5 TaskPeriod (MAX77759) */
-+#define MAX77759_FG_TASKPERIOD_175MS	0x1680
-+#define MAX77759_FG_TASKPERIOD_351MS	0x2D00	/* capacity LSB doubles */
- #define MAX172XX_CURRENT		0x0A	/* Actual current */
- #define MAX172XX_AVG_CURRENT		0x0B	/* Average current */
- #define MAX172XX_FULL_CAP		0x10	/* Calculated full capacity */
-@@ -58,11 +64,32 @@ static const char *const max1720x_manufacturer = "Maxim Integrated";
- static const char *const max17201_model = "MAX17201";
- static const char *const max17205_model = "MAX17205";
- 
-+/*
-+ * DEV(lynx): the MAX77759 fuel gauge is a ModelGauge m5 core without the
-+ * MAX1720x NV memory (no ancillary 0x0b device): RSense comes from DT and
-+ * the pack voltage register (Batt, 0xDA) is replaced by VCell.
-+ */
-+struct max1720x_variant {
-+	bool has_nvmem;
-+	const char *model;
-+};
-+
-+static const struct max1720x_variant max17201_variant = {
-+	.has_nvmem = true,
-+};
-+
-+static const struct max1720x_variant max77759_fg_variant = {
-+	.has_nvmem = false,
-+	.model = "MAX77759",
-+};
-+
- struct max1720x_device_info {
- 	struct regmap *regmap;
- 	struct regmap *regmap_nv;
- 	struct i2c_client *ancillary;
-+	const struct max1720x_variant *variant;
- 	int rsense;
-+	int cap_mult;	/* capacity LSB multiplier (m5 TaskPeriod) */
- };
- 
- /*
-@@ -291,7 +318,7 @@ static int max172xx_voltage_to_ps(unsigned int reg)
- static int max172xx_capacity_to_ps(unsigned int reg,
- 				   struct max1720x_device_info *info)
- {
--	return reg * (500000 / info->rsense);	/* in uAh */
-+	return reg * (500000 / info->rsense) * info->cap_mult;	/* in uAh */
- }
- 
- /*
-@@ -390,6 +417,12 @@ static int max1720x_battery_get_property(struct power_supply *psy,
- 		val->intval = max172xx_percent_to_ps(reg_val);
- 		break;
- 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
-+		if (!info->variant->has_nvmem) {
-+			/* VCell: 78.125 uV/LSB */
-+			ret = regmap_read(info->regmap, MAX172XX_VCELL, &reg_val);
-+			val->intval = reg_val * 625 / 8;
-+			break;
-+		}
- 		ret = regmap_read(info->regmap, MAX172XX_BATT, &reg_val);
- 		val->intval = max172xx_voltage_to_ps(reg_val);
- 		break;
-@@ -426,6 +459,10 @@ static int max1720x_battery_get_property(struct power_supply *psy,
- 		val->intval = max172xx_capacity_to_ps(reg_val, info);
- 		break;
- 	case POWER_SUPPLY_PROP_MODEL_NAME:
-+		if (info->variant->model) {
-+			val->strval = info->variant->model;
-+			break;
-+		}
- 		ret = regmap_read(info->regmap, MAX172XX_DEV_NAME, &reg_val);
- 		if (ret)
- 			return ret;
-@@ -593,18 +630,48 @@ static int max1720x_probe(struct i2c_client *client)
- 	if (!info)
- 		return -ENOMEM;
- 
-+	info->cap_mult = 1;
-+	info->variant = of_device_get_match_data(dev);
-+	if (!info->variant)
-+		info->variant = &max17201_variant;
-+
- 	psy_cfg.drv_data = info;
- 	psy_cfg.fwnode = dev_fwnode(dev);
--	psy_cfg.attr_grp = max1720x_groups;
-+	/* temp_ain1/2/int read the NV memory */
-+	if (info->variant->has_nvmem)
-+		psy_cfg.attr_grp = max1720x_groups;
- 	i2c_set_clientdata(client, info);
- 	info->regmap = devm_regmap_init_i2c(client, &max1720x_regmap_cfg);
- 	if (IS_ERR(info->regmap))
- 		return dev_err_probe(dev, PTR_ERR(info->regmap),
- 				     "regmap initialization failed\n");
- 
--	ret = max1720x_probe_nvmem(client, info);
--	if (ret)
--		return dev_err_probe(dev, ret, "Failed to probe nvmem\n");
-+	if (info->variant->has_nvmem) {
-+		ret = max1720x_probe_nvmem(client, info);
-+		if (ret)
-+			return dev_err_probe(dev, ret, "Failed to probe nvmem\n");
-+	} else {
-+		u32 rsense_uohm;
-+
-+		ret = device_property_read_u32(dev, "maxim,rsense-microohm", &rsense_uohm);
-+		if (ret || rsense_uohm < 10)
-+			return dev_err_probe(dev, -EINVAL, "missing maxim,rsense-microohm\n");
-+		info->rsense = rsense_uohm / 10;	/* driver unit: 10 uOhm */
-+
-+		/*
-+		 * TaskPeriod 351 ms doubles the capacity LSB (downstream
-+		 * max_m5_period2caplsb()). 0x3C is outside the MAX1720x
-+		 * readable map, so read it directly.
-+		 */
-+		ret = i2c_smbus_read_word_data(client, MAX77759_FG_TASKPERIOD);
-+		if (ret == MAX77759_FG_TASKPERIOD_351MS) {
-+			info->cap_mult = 2;
-+		} else if (ret != MAX77759_FG_TASKPERIOD_175MS) {
-+			dev_warn(dev, "TaskPeriod 0x%04x unknown, capacity LSB x1\n", ret);
-+		}
-+		dev_info(dev, "rsense %u uOhm, TaskPeriod 0x%04x, capacity LSB x%d\n",
-+			 rsense_uohm, ret, info->cap_mult);
-+	}
- 
- 	bat = devm_power_supply_register(dev, &max1720x_bat_desc, &psy_cfg);
- 	if (IS_ERR(bat))
-@@ -615,7 +682,8 @@ static int max1720x_probe(struct i2c_client *client)
- }
- 
- static const struct of_device_id max1720x_of_match[] = {
--	{ .compatible = "maxim,max17201" },
-+	{ .compatible = "maxim,max17201", .data = &max17201_variant },
-+	{ .compatible = "maxim,max77759-fg", .data = &max77759_fg_variant },
- 	{}
- };
- MODULE_DEVICE_TABLE(of, max1720x_of_match);
 diff --git a/drivers/soc/samsung/Makefile b/drivers/soc/samsung/Makefile
 index 636a76260..f71d91fb0 100644
 --- a/drivers/soc/samsung/Makefile

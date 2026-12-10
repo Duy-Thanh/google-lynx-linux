@@ -65,6 +65,13 @@ i=0
 while [ $i -lt 90 ]; do
 	st=$(cat /sys/class/udc/$UDC/state 2>/dev/null)
 	[ "$st" = configured ] && break
+	# DEV: intermittent no-enumeration (suspected TCPC probe deferred until the
+	# deferred_probe_timeout, so dwc3/OTG gets no role): record who is waiting
+	if [ $i = 10 ] || [ $i = 30 ]; then
+		log "no host after ${i}s: udc=$st role=$(cat /sys/class/usb_role/*/role 2>/dev/null)"
+		dump "deferred probe after ${i}s" "cat /sys/kernel/debug/devices_deferred"
+		dump "tcpm log after ${i}s" "tail -n 12 /sys/kernel/debug/usb/tcpm-0-0025/log"
+	fi
 	sleep 1; i=$((i + 1))
 done
 log "udc state after ${i}s: ${st:-none}"

@@ -21,6 +21,19 @@
 	/* ABL selects the SoC DTB by this (stock value); unused while booting the built-in DTB */
 	soc_id = <0x09855001>;
 
+	/*
+	 * DEV stage 3a-5: reboot reasons for ABL in the MAX77759 nvmem, values
+	 * from gs101-pixel-common.dtsi (same ABL family). Only bootloader and
+	 * recovery for now.
+	 */
+	reboot-mode {
+		compatible = "nvmem-reboot-mode";
+		nvmem-cells = <&nvmem_reboot_mode>;
+		nvmem-cell-names = "reboot-mode";
+		mode-bootloader = <0x800000fc>;
+		mode-recovery = <0x800000ff>;
+	};
+
 	chosen {
 		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
 		/*
@@ -317,13 +330,48 @@
 
 	/*
 	 * MAX77759 fuel gauge (ModelGauge m5, DevName 0x6200), DEV stage 3a-2:
-	 * read-only power_supply. RSense 5 mOhm (downstream maxim,rsense-default
-	 * = <500> in 10 uOhm units). FG_INT_L is gpa9-3, not used yet.
+	 * mainline max17042 driver, as gs101-pixel-common.dtsi. RSense 5 mOhm
+	 * (downstream maxim,rsense-default = <500> in 10 uOhm units). FG_INT_L
+	 * is gpa9-3, not wired yet: without an IRQ the driver only writes
+	 * SALRT_Th = 0xff00 (SoC alerts off) at probe.
 	 */
 	fuel-gauge@36 {
 		compatible = "maxim,max77759-fg";
 		reg = <0x36>;
-		maxim,rsense-microohm = <5000>;
+		shunt-resistor-micro-ohms = <5000>;
+		power-supplies = <&max77759_pmic>;
+	};
+
+	/*
+	 * MAX77759 top/PMIC + charger, DEV stage 3a-4: mainline max77759 MFD
+	 * and max77759-charger, as gs101-pixel-common.dtsi. INTB is gpa9-4 on
+	 * lynx (downstream max77759 irq-gpio), gpa8-3 on Pixel 6. The charger
+	 * driver programs CC 2.27 A / FV 4.30 V (its defaults, no
+	 * monitored-battery yet) and follows the TCPM power supply.
+	 */
+	max77759_pmic: pmic@66 {
+		compatible = "maxim,max77759";
+		reg = <0x66>;
+		interrupts-extended = <&gpa9 4 IRQ_TYPE_LEVEL_LOW>;
+
+		interrupt-controller;
+		#interrupt-cells = <2>;
+		power-supplies = <&maxtcpci>;
+
+		/* DEV stage 3a-5: boot-mode cells read by ABL, as on Pixel 6 */
+		nvmem-0 {
+			compatible = "maxim,max77759-nvmem";
+
+			nvmem-layout {
+				compatible = "fixed-layout";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				nvmem_reboot_mode: reboot-mode@0 {
+					reg = <0x0 0x4>;
+				};
+			};
+		};
 	};
 };
 
