@@ -839,17 +839,12 @@
 		/*
 		 * UFS: same layout as gs101 per downstream gs201-ufs.dtsi (HCI/vendor HCI/
 		 * UNIPRO/UFSP, PHY at 0x14704000, PMU PHY isolation 0x3ec8, IOCC sysreg
-		 * 0x710); only the IRQ differs (SPI 453). DEV: gs101 compatibles, no
-		 * pinctrl (ufs_rst_n/refclk_out set up by ABL).
+		 * 0x710); only the IRQ differs (SPI 453). No pinctrl yet
+		 * (ufs_rst_n/refclk_out are set up by the bootloader).
 		 */
 		ufs_0: ufs@14700000 {
-			/*
-			 * gs201 HCI takes UTRD response/PRDT offsets in DWORDs (standard),
-			 * unlike gs101 (UFSHCD_QUIRK_PRDT_BYTE_GRAN): downstream says
-			 * "UTRD bug fixed" (fixed-prdt-req_list-ocs). DEV patch adds
-			 * "google,gs201-ufs" to ufs-exynos.c without that quirk.
-			 */
-			compatible = "google,gs201-ufs", "google,gs101-ufs";
+			/* not gs101-compatible: no PRDT byte-granularity quirk */
+			compatible = "google,gs201-ufs";
 			reg = <0x14700000 0x200>,
 			      <0x14701100 0x200>,
 			      <0x14780000 0xa000>,
@@ -873,8 +868,8 @@
 		};
 
 		ufs_0_phy: phy@14704000 {
-			/* gs201: gs101 tables + 38.4 MHz refclk setting (PMA COMN 0xA4 = 0x22) */
-			compatible = "google,gs201-ufs-phy", "google,gs101-ufs-phy";
+			/* not gs101-compatible: 38.4 MHz reference clock */
+			compatible = "google,gs201-ufs-phy";
 			reg = <0x14704000 0x3000>;
 			reg-names = "phy-pma";
 			#phy-cells = <0>;

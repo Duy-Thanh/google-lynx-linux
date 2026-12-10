@@ -53,6 +53,7 @@ Sources: `dev/patches/0001-dev-boot-instrumentation.patch` (changes to
 |---|---|
 | B9 ACPM clocks | done (#125): `gs201-acpm-clk` entry, `google,gs201-acpm.h`, acpm-ipc + mbox bindings, clk child registration back to mainline code |
 | B4 USB PHY | done (#126): `google,gs201-usb31drd-phy` with `keep_pma_on` (pipe override kept, PMA not put in low power, as the vendor driver does for SS-capable PHYs); DEVPHY dumps removed; replug OK |
+| B5 UFS | done (#128): `google,gs201-ufs` / `google,gs201-ufs-phy` without gs101 fallback (not compatible), `dev_probe` param and the unused gear-limit parsing dropped, comments rewritten, bindings updated; HS-G4 x2 rate B, sda read 1.4 GB/s. The gs201 PHY table still duplicates the gs101 one plus one PMA write: ask reviewers whether to factor it |
 | B3 MCT | done (#127): exynos_mct.c back to mainline. Our DT has no MCT node (it only broke the stock-DT boot); arch timer at 24.576 MHz. Describing MCT needs CMU_MISC first |
 
 ## Proposed order

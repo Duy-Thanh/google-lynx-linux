@@ -34,6 +34,18 @@ index c109c1f7a..713a4e594 100644
  
    reg:
      maxItems: 1
+diff --git a/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml b/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml
+index 2b20c0a5e..d8b569cf4 100644
+--- a/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml
++++ b/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml
+@@ -16,6 +16,7 @@ properties:
+   compatible:
+     enum:
+       - google,gs101-ufs-phy
++      - google,gs201-ufs-phy
+       - samsung,exynos7-ufs-phy
+       - samsung,exynosautov9-ufs-phy
+       - samsung,exynosautov920-ufs-phy
 diff --git a/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml b/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
 index a1b3d9e6a..931e068b7 100644
 --- a/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
@@ -57,6 +69,29 @@ index a1b3d9e6a..931e068b7 100644
      then:
        allOf:
          - $ref: /schemas/usb/usb-switch.yaml#
+diff --git a/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml b/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
+index 710ce493f..6e40fe274 100644
+--- a/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
++++ b/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
+@@ -16,6 +16,7 @@ properties:
+   compatible:
+     enum:
+       - google,gs101-ufs
++      - google,gs201-ufs
+       - samsung,exynos7-ufs
+       - samsung,exynosautov9-ufs
+       - samsung,exynosautov9-ufs-vh
+@@ -90,7 +91,9 @@ allOf:
+       properties:
+         compatible:
+           contains:
+-            const: google,gs101-ufs
++            enum:
++              - google,gs101-ufs
++              - google,gs201-ufs
+ 
+     then:
+       properties:
 diff --git a/arch/arm64/boot/dts/exynos/google/Makefile b/arch/arm64/boot/dts/exynos/google/Makefile
 index 7385f82b0..91e6dbbac 100644
 --- a/arch/arm64/boot/dts/exynos/google/Makefile
@@ -481,10 +516,10 @@ index 000000000..84d5c4f6c
 +};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..4f6fbb86d
+index 000000000..4c8a72d38
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,934 @@
+@@ -0,0 +1,929 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -1326,17 +1361,12 @@ index 000000000..4f6fbb86d
 +		/*
 +		 * UFS: same layout as gs101 per downstream gs201-ufs.dtsi (HCI/vendor HCI/
 +		 * UNIPRO/UFSP, PHY at 0x14704000, PMU PHY isolation 0x3ec8, IOCC sysreg
-+		 * 0x710); only the IRQ differs (SPI 453). DEV: gs101 compatibles, no
-+		 * pinctrl (ufs_rst_n/refclk_out set up by ABL).
++		 * 0x710); only the IRQ differs (SPI 453). No pinctrl yet
++		 * (ufs_rst_n/refclk_out are set up by the bootloader).
 +		 */
 +		ufs_0: ufs@14700000 {
-+			/*
-+			 * gs201 HCI takes UTRD response/PRDT offsets in DWORDs (standard),
-+			 * unlike gs101 (UFSHCD_QUIRK_PRDT_BYTE_GRAN): downstream says
-+			 * "UTRD bug fixed" (fixed-prdt-req_list-ocs). DEV patch adds
-+			 * "google,gs201-ufs" to ufs-exynos.c without that quirk.
-+			 */
-+			compatible = "google,gs201-ufs", "google,gs101-ufs";
++			/* not gs101-compatible: no PRDT byte-granularity quirk */
++			compatible = "google,gs201-ufs";
 +			reg = <0x14700000 0x200>,
 +			      <0x14701100 0x200>,
 +			      <0x14780000 0xa000>,
@@ -1360,8 +1390,8 @@ index 000000000..4f6fbb86d
 +		};
 +
 +		ufs_0_phy: phy@14704000 {
-+			/* gs201: gs101 tables + 38.4 MHz refclk setting (PMA COMN 0xA4 = 0x22) */
-+			compatible = "google,gs201-ufs-phy", "google,gs101-ufs-phy";
++			/* not gs101-compatible: 38.4 MHz reference clock */
++			compatible = "google,gs201-ufs-phy";
 +			reg = <0x14704000 0x3000>;
 +			reg-names = "phy-pma";
 +			#phy-cells = <0>;
@@ -2207,20 +2237,19 @@ index 73fad5709..62d2bf27b 100644
  		.compatible = "samsung,exynos2200-usb32drd-phy",
  		.data = &exynos2200_usb32drd_phy,
 diff --git a/drivers/phy/samsung/phy-gs101-ufs.c b/drivers/phy/samsung/phy-gs101-ufs.c
-index a15e1f453..2011a1a2c 100644
+index a15e1f453..62316dcff 100644
 --- a/drivers/phy/samsung/phy-gs101-ufs.c
 +++ b/drivers/phy/samsung/phy-gs101-ufs.c
-@@ -95,6 +95,81 @@ static const struct samsung_ufs_phy_cfg tensor_gs101_pre_init_cfg[] = {
+@@ -95,6 +95,80 @@ static const struct samsung_ufs_phy_cfg tensor_gs101_pre_init_cfg[] = {
  	END_UFS_PHY_CFG,
  };
  
 +/*
-+ * DEV(lynx): gs201 = gs101 PHY tables plus the 38.4 MHz reference clock setting
-+ * (downstream gs201 ufs-cal-if.c init_cfg_evt1). The PHY reset clears 0xA4 to
-+ * 0x11 and CDR never locks in HS without it.
++ * gs201: the gs101 sequence, preceded by the PLL setting for the 38.4 MHz
++ * reference clock (PMA common register 0xA4 = 0x22). The PHY reset value
++ * (0x11) is for 26 MHz, with it the CDR never locks in HS mode.
 + */
 +static const struct samsung_ufs_phy_cfg tensor_gs201_pre_init_cfg[] = {
-+	/* gs201 (CAL-IF USE_UFS_REFCLK = 38.4 MHz): PMA COMN 0xA4 = 0x22, as ABL leaves it */
 +	PHY_COMN_REG_CFG(0x29, 0x22, PWR_MODE_ANY),
 +	PHY_COMN_REG_CFG(0x43, 0x10,  PWR_MODE_ANY),
 +	PHY_COMN_REG_CFG(0x3C, 0x14,  PWR_MODE_ANY),
@@ -2292,7 +2321,7 @@ index a15e1f453..2011a1a2c 100644
  static const struct samsung_ufs_phy_cfg tensor_gs101_pre_pwr_hs_config[] = {
  	PHY_TRSV_REG_CFG_GS101(0x369, 0x11, PWR_MODE_ANY),
  	PHY_TRSV_REG_CFG_GS101(0x246, 0x03, PWR_MODE_ANY),
-@@ -208,3 +283,23 @@ const struct samsung_ufs_phy_drvdata tensor_gs101_ufs_phy = {
+@@ -208,3 +282,23 @@ const struct samsung_ufs_phy_drvdata tensor_gs101_ufs_phy = {
  	.wait_for_cal = gs101_phy_wait_for_calibration,
  	.wait_for_cdr = gs101_phy_wait_for_cdr_lock,
  };
@@ -2644,25 +2673,17 @@ index 000000000..9099fd358
 +device_initcall(gs201_fbprobe_register);
 \ No newline at end of file
 diff --git a/drivers/ufs/host/ufs-exynos.c b/drivers/ufs/host/ufs-exynos.c
-index 265e01467..fb18b9d47 100644
+index 265e01467..a3bf22969 100644
 --- a/drivers/ufs/host/ufs-exynos.c
 +++ b/drivers/ufs/host/ufs-exynos.c
-@@ -1767,6 +1767,8 @@ static int exynos_ufs_negotiate_pwr_mode(struct ufs_hba *hba,
- 	/* This driver only support symmetric gear setting e.g. hs_tx_gear == hs_rx_gear */
- 	host_params.hs_tx_gear = exynos_ufs_get_hs_gear(hba);
- 	host_params.hs_rx_gear = exynos_ufs_get_hs_gear(hba);
-+	/* DEV(lynx): honour "limit-hs-gear"/"limit-gear-rate" from DT */
-+	ufshcd_parse_gear_limits(hba, &host_params);
- 
- 	return ufshcd_negotiate_pwr_params(&host_params, dev_max_params, dev_req_params);
- }
-@@ -2068,6 +2070,21 @@ static int gs101_ufs_pre_link(struct exynos_ufs *ufs)
+@@ -2068,6 +2068,22 @@ static int gs101_ufs_pre_link(struct exynos_ufs *ufs)
  	return 0;
  }
  
 +/*
-+ * DEV(lynx): gs201 uses a 38.4 MHz UFS reference clock; downstream CAL-IF sets
-+ * PCS attribute 0x202 = 0x2 (inside the 0x200 = 0x40 window) for that.
++ * gs201 feeds the UFS PHY a 38.4 MHz reference clock (gs101: 26 MHz). The
++ * M-PHY PCS needs to be told: attribute 0x202 = 0x2, written inside the
++ * vendor-specific 0x200 = 0x40 window.
 + */
 +static int gs201_ufs_pre_link(struct exynos_ufs *ufs)
 +{
@@ -2678,42 +2699,14 @@ index 265e01467..fb18b9d47 100644
  static int gs101_ufs_post_link(struct exynos_ufs *ufs)
  {
  	struct ufs_hba *hba = ufs->hba;
-@@ -2126,6 +2143,16 @@ static struct ufs_hba_variant_ops ufs_hba_exynosauto_vh_ops = {
- 	.link_startup_notify		= exynosauto_ufs_vh_link_startup_notify,
- };
- 
-+/*
-+ * DEV(lynx): escape hatch. Boot with ufs_exynos.dev_probe=0 to skip UFS at boot
-+ * (a broken UFS link blocks init: ufshcd_async_scan is waited for before init
-+ * runs), then bind by hand from a shell:
-+ *   echo 1 > /sys/module/ufs_exynos/parameters/dev_probe
-+ *   echo 14700000.ufs > /sys/bus/platform/drivers/exynos-ufshc/bind
-+ */
-+static bool dev_probe = true;
-+module_param(dev_probe, bool, 0644);
-+
- static int exynos_ufs_probe(struct platform_device *pdev)
- {
- 	int err;
-@@ -2134,6 +2161,11 @@ static int exynos_ufs_probe(struct platform_device *pdev)
- 	const struct exynos_ufs_drv_data *drv_data =
- 		device_get_match_data(dev);
- 
-+	if (!dev_probe) {
-+		dev_info(dev, "DEV: probe postponed (ufs_exynos.dev_probe=0)\n");
-+		return -ENODEV;
-+	}
-+
- 	if (drv_data && drv_data->vops)
- 		vops = drv_data->vops;
- 
-@@ -2296,6 +2328,28 @@ static const struct exynos_ufs_drv_data gs101_ufs_drvs = {
+@@ -2296,6 +2312,29 @@ static const struct exynos_ufs_drv_data gs101_ufs_drvs = {
  	.suspend		= gs101_ufs_suspend,
  };
  
 +/*
-+ * DEV(lynx): gs201 HCI takes the UTRD response/PRDT offsets in DWORDs like
-+ * UFSHCI says; same as gs101 otherwise. Downstream: "fixed-prdt-req_list-ocs".
++ * gs201: as gs101, except that the HCI takes the UTRD response/PRDT offsets
++ * in DWORDs as UFSHCI specifies (no UFSHCD_QUIRK_PRDT_BYTE_GRAN), and the PHY
++ * runs from a 38.4 MHz reference clock.
 + */
 +static const struct exynos_ufs_drv_data gs201_ufs_drvs = {
 +	.uic_attr		= &gs101_uic_attr,
@@ -2736,7 +2729,7 @@ index 265e01467..fb18b9d47 100644
  static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
  	.uic_attr               = &exynos7_uic_attr,
  	.quirks                 = UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING,
-@@ -2312,6 +2366,8 @@ static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
+@@ -2312,6 +2351,8 @@ static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
  };
  
  static const struct of_device_id exynos_ufs_of_match[] = {
