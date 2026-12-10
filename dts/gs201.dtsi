@@ -11,6 +11,7 @@
  */
 
 #include <dt-bindings/clock/google,gs201.h>
+#include <dt-bindings/clock/google,gs201-acpm.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/thermal/thermal.h>
 #include <dt-bindings/soc/samsung,exynos-usi.h>
@@ -119,7 +120,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x0000>;
 			enable-method = "psci";
-			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
+			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL0>;
 			operating-points-v2 = <&cpucl0_opp_table>;
 			#cooling-cells = <2>;
 			capacity-dmips-mhz = <250>;
@@ -130,7 +131,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x0100>;
 			enable-method = "psci";
-			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
+			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL0>;
 			operating-points-v2 = <&cpucl0_opp_table>;
 			#cooling-cells = <2>;
 			capacity-dmips-mhz = <250>;
@@ -141,7 +142,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x0200>;
 			enable-method = "psci";
-			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
+			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL0>;
 			operating-points-v2 = <&cpucl0_opp_table>;
 			#cooling-cells = <2>;
 			capacity-dmips-mhz = <250>;
@@ -152,7 +153,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x0300>;
 			enable-method = "psci";
-			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
+			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL0>;
 			operating-points-v2 = <&cpucl0_opp_table>;
 			#cooling-cells = <2>;
 			capacity-dmips-mhz = <250>;
@@ -163,7 +164,7 @@
 			compatible = "arm,cortex-a78";
 			reg = <0x0400>;
 			enable-method = "psci";
-			clocks = <&acpm_ipc 3>;	/* ACPM DVFS CPUCL1 */
+			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL1>;
 			operating-points-v2 = <&cpucl1_opp_table>;
 			#cooling-cells = <2>;
 			capacity-dmips-mhz = <927>;
@@ -174,7 +175,7 @@
 			compatible = "arm,cortex-a78";
 			reg = <0x0500>;
 			enable-method = "psci";
-			clocks = <&acpm_ipc 3>;	/* ACPM DVFS CPUCL1 */
+			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL1>;
 			operating-points-v2 = <&cpucl1_opp_table>;
 			#cooling-cells = <2>;
 			capacity-dmips-mhz = <927>;
@@ -185,7 +186,7 @@
 			compatible = "arm,cortex-x1";
 			reg = <0x0600>;
 			enable-method = "psci";
-			clocks = <&acpm_ipc 4>;	/* ACPM DVFS CPUCL2 */
+			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL2>;
 			operating-points-v2 = <&cpucl2_opp_table>;
 			#cooling-cells = <2>;
 			capacity-dmips-mhz = <1024>;
@@ -196,7 +197,7 @@
 			compatible = "arm,cortex-x1";
 			reg = <0x0700>;
 			enable-method = "psci";
-			clocks = <&acpm_ipc 4>;	/* ACPM DVFS CPUCL2 */
+			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL2>;
 			operating-points-v2 = <&cpucl2_opp_table>;
 			#cooling-cells = <2>;
 			capacity-dmips-mhz = <1024>;
@@ -407,7 +408,6 @@
 			shmem = <&apm_sram>;
 			/* DEV stage 3b-2: ACPM TMU sensor ids (0 BIG .. 5 TPU) */
 			#thermal-sensor-cells = <1>;
-			/* DEV stage 3c-1: ACPM DVFS clocks, gs101 ids (0 MIF .. 13 BO) */
 			#clock-cells = <1>;
 		};
 	};
