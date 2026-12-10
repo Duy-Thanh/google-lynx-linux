@@ -11,10 +11,10 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..17aed3dcb
+index 000000000..6a3db2213
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
-@@ -0,0 +1,330 @@
+@@ -0,0 +1,331 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Google Pixel 7a (lynx)
@@ -342,7 +342,8 @@ index 000000000..17aed3dcb
 +&acpm_ipc {
 +	pmic {
 +		compatible = "samsung,s2mpg12-pmic";
-+		interrupts-extended = <&gpa0 6 IRQ_TYPE_LEVEL_LOW>;
++		/* PMIC -> I3C IBI -> APM -> VGPIO2AP INTC0 -> SPI 72 (downstream) */
++		interrupts-extended = <&gic GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH 0>;
 +	};
 +};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
@@ -1209,21 +1210,24 @@ index a575caf87..795127433 100644
  };
  MODULE_DEVICE_TABLE(of, acpm_match);
 diff --git a/drivers/mfd/sec-acpm.c b/drivers/mfd/sec-acpm.c
-index f5e5990f5..756d0a956 100644
+index f5e5990f5..41cb242b8 100644
 --- a/drivers/mfd/sec-acpm.c
 +++ b/drivers/mfd/sec-acpm.c
-@@ -8,8 +8,10 @@
+@@ -8,8 +8,13 @@
  
  #include <linux/array_size.h>
  #include <linux/bitops.h>
 +#include <linux/delay.h>
  #include <linux/device.h>
++#include <linux/io.h>
++#include <linux/input.h>
++#include <linux/interrupt.h>
  #include <linux/firmware/samsung/exynos-acpm-protocol.h>
 +#include <linux/mfd/core.h>
  #include <linux/mfd/samsung/core.h>
  #include <linux/mfd/samsung/rtc.h>
  #include <linux/mfd/samsung/s2mpg10.h>
-@@ -35,6 +37,10 @@ struct sec_pmic_acpm_platform_data {
+@@ -35,6 +40,10 @@ struct sec_pmic_acpm_platform_data {
  	const struct regmap_config *regmap_cfg_pmic;
  	const struct regmap_config *regmap_cfg_rtc;
  	const struct regmap_config *regmap_cfg_meter;
@@ -1234,7 +1238,7 @@ index f5e5990f5..756d0a956 100644
  };
  
  static const struct regmap_range s2mpg10_common_registers[] = {
-@@ -474,6 +480,141 @@ static struct regmap *sec_pmic_acpm_regmap_init(struct device *dev,
+@@ -474,6 +483,266 @@ static struct regmap *sec_pmic_acpm_regmap_init(struct device *dev,
  	return regmap;
  }
  
@@ -1298,10 +1302,11 @@ index f5e5990f5..756d0a956 100644
 + * (buck/LDO CTRL and OUT registers). Pure reads; INT1..INT5 (0x00-0x04,
 + * read-to-clear) and their masks are skipped.
 + */
-+static void sec_pmic_acpm_dev_pmic_dump(struct device *dev,
++static struct regmap *sec_pmic_acpm_dev_pmic_dump(struct device *dev,
 +					struct sec_pmic_acpm_shared_bus_context *shared_ctx)
 +{
 +	static const struct { u8 start, end; } ranges[] = {
++		{ 0x05, 0x09 },	/* INT1M..INT5M (masks only, not the read-to-clear INTx) */
 +		{ 0x0a, 0x4f },	/* STATUS, PWRON/OFFSRC, PM_CTRL, B1M..B10M CTRL/OUT1, L1M..L28M, LDO_CTRL */
 +		{ 0xc0, 0xdf },	/* B1M..B10M OUT2, L11M..L22M CTRL2 */
 +	};
@@ -1318,7 +1323,7 @@ index f5e5990f5..756d0a956 100644
 +
 +	pm = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_PMIC, &cfg, false);
 +	if (IS_ERR(pm))
-+		return;
++		return pm;
 +
 +	for (r = 0; r < ARRAY_SIZE(ranges); r++) {
 +		for (i = ranges[r].start; i <= ranges[r].end; i += n) {
@@ -1326,11 +1331,121 @@ index f5e5990f5..756d0a956 100644
 +			ret = regmap_bulk_read(pm, i, buf, n);
 +			if (ret) {
 +				dev_err(dev, "LYNX: PMIC[0x%02x] read failed: %d\n", i, ret);
-+				return;
++				return ERR_PTR(ret);
 +			}
 +			dev_info(dev, "LYNX: PMIC[0x%02x] %*ph\n", i, n, buf);
 +		}
 +	}
++
++	return pm;
++}
++
++/*
++ * DEV(lynx) 2g-b: S2MPG12 interrupt path on gs201 (from downstream s2mpg12-irq.c):
++ *   PMIC -> I3C IBI -> APM -> VGPIO2AP INTC0 -> GIC SPI 72 (level high)
++ * Handler: ack INTC0 IPEND (write back what was read), read the IBI source from
++ * the VGPIO RX monitor, then read PM INT1..INT5 (read-to-clear) which drops
++ * the IBI. Only PWRONF/PWRONR are unmasked (PM INT1M = 0xfc).
++ */
++#define LYNX_VGPIO2AP_IPEND	0x182f0290
++#define LYNX_VGPIO_RX_MONITOR	0x18101704
++
++struct sec_pmic_acpm_dev_irq {
++	struct device *dev;
++	struct regmap *pm;
++	void __iomem *ipend;
++	void __iomem *rxmon;
++	struct input_dev *pwrkey;
++};
++
++static irqreturn_t sec_pmic_acpm_dev_irq_thread(int irq, void *data)
++{
++	struct sec_pmic_acpm_dev_irq *ctx = data;
++	u32 pend, ibi;
++	u8 st[5] = { };
++	int ret;
++
++	pend = readl(ctx->ipend);
++	ibi = readl(ctx->rxmon);
++
++	ret = 0;
++	if (ibi & 0x1)	/* S2MPG12_PMIC_M_MASK */
++		ret = regmap_bulk_read(ctx->pm, 0x00, st, ARRAY_SIZE(st));
++
++	/*
++	 * Ack INTC0 only after INT1..5 were read: that drops the IBI, so the
++	 * pending bit does not re-latch (downstream acks first and gets a
++	 * second, empty interrupt per event).
++	 */
++	writel(pend, ctx->ipend);
++
++	/* 2g-c: power key (PWRONF = pressed, PWRONR = released) */
++	if (ctx->pwrkey && !ret) {
++		if (st[0] & BIT(0)) {
++			input_report_key(ctx->pwrkey, KEY_POWER, 1);
++			input_sync(ctx->pwrkey);
++		}
++		if (st[0] & BIT(1)) {
++			input_report_key(ctx->pwrkey, KEY_POWER, 0);
++			input_sync(ctx->pwrkey);
++		}
++	}
++
++	dev_info(ctx->dev, "LYNX: irq ipend=0x%08x ibi=0x%08x INT1..5 %5ph (ret %d)%s%s\n",
++		 pend, ibi, st, ret,
++		 st[0] & BIT(0) ? " PWRON-press" : "",
++		 st[0] & BIT(1) ? " PWRON-release" : "");
++
++	return IRQ_HANDLED;
++}
++
++static void sec_pmic_acpm_dev_irq_init(struct device *dev, struct regmap *pm)
++{
++	struct sec_pmic_acpm_dev_irq *ctx;
++	unsigned int v = 0;
++	int irq, ret;
++
++	irq = platform_get_irq(to_platform_device(dev), 0);
++	if (irq < 0)
++		return;
++
++	ctx = devm_kzalloc(dev, sizeof(*ctx), GFP_KERNEL);
++	if (!ctx)
++		return;
++	ctx->dev = dev;
++	ctx->pm = pm;
++	ctx->ipend = devm_ioremap(dev, LYNX_VGPIO2AP_IPEND, 4);
++	ctx->rxmon = devm_ioremap(dev, LYNX_VGPIO_RX_MONITOR, 4);
++	if (!ctx->ipend || !ctx->rxmon) {
++		dev_err(dev, "LYNX: VGPIO ioremap failed\n");
++		return;
++	}
++
++	ctx->pwrkey = devm_input_allocate_device(dev);
++	if (ctx->pwrkey) {
++		ctx->pwrkey->name = "s2mpg12-pwrkey";
++		ctx->pwrkey->phys = "s2mpg12-pwrkey/input0";
++		input_set_capability(ctx->pwrkey, EV_KEY, KEY_POWER);
++		ret = input_register_device(ctx->pwrkey);
++		if (ret) {
++			dev_err(dev, "LYNX: pwrkey input register failed: %d\n", ret);
++			ctx->pwrkey = NULL;
++		}
++	}
++
++	/* unmask PWRONF/PWRONR only (bits 0/1 of PM INT1M) */
++	ret = regmap_write(pm, 0x05, 0xfc);
++	ret = ret ?: regmap_read(pm, 0x05, &v);
++	dev_info(dev, "LYNX: PM INT1M := 0xfc -> 0x%02x (ret %d)\n", v, ret);
++	if (ret)
++		return;
++
++	ret = devm_request_threaded_irq(dev, irq, NULL, sec_pmic_acpm_dev_irq_thread,
++					IRQF_ONESHOT, "s2mpg12-lynx", ctx);
++	if (ret)
++		dev_err(dev, "LYNX: request irq %d failed: %d\n", irq, ret);
++	else
++		dev_info(dev, "LYNX: PMIC irq %d requested\n", irq);
 +}
 +
 +static int sec_pmic_acpm_dev_probe(struct device *dev,
@@ -1352,7 +1467,21 @@ index f5e5990f5..756d0a956 100644
 +
 +	dev_info(dev, "LYNX: COMMON[0x%02x] CHIPID = 0x%02x\n", pdata->chipid_reg, val);
 +
-+	sec_pmic_acpm_dev_pmic_dump(dev, shared_ctx);
++	/* DEV(lynx): IBI masks (gate PMIC -> I3C IBI -> APM -> VGPIO2AP) */
++	{
++		unsigned int m1, m2;
++
++		if (!regmap_read(regmap_common, 0x0f, &m1) &&
++		    !regmap_read(regmap_common, 0x10, &m2))
++			dev_info(dev, "LYNX: COMMON IBIM1=0x%02x IBIM2=0x%02x\n", m1, m2);
++	}
++
++	{
++		struct regmap *pm = sec_pmic_acpm_dev_pmic_dump(dev, shared_ctx);
++
++		if (!IS_ERR(pm))
++			sec_pmic_acpm_dev_irq_init(dev, pm);
++	}
 +
 +	if (pdata->regmap_cfg_rtc) {
 +		static const struct mfd_cell rtc_cell = { .name = "s2mpg10-rtc", };
@@ -1376,7 +1505,7 @@ index f5e5990f5..756d0a956 100644
  static int sec_pmic_acpm_probe(struct platform_device *pdev)
  {
  	struct regmap *regmap_common, *regmap_pmic, *regmap;
-@@ -491,10 +632,6 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+@@ -491,10 +760,6 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
  	if (IS_ERR(acpm))
  		return dev_err_probe(dev, PTR_ERR(acpm), "failed to get acpm\n");
  
@@ -1387,7 +1516,7 @@ index f5e5990f5..756d0a956 100644
  	shared_ctx = devm_kzalloc_obj(dev, *shared_ctx);
  	if (!shared_ctx)
  		return -ENOMEM;
-@@ -503,6 +640,13 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+@@ -503,6 +768,13 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
  	shared_ctx->acpm_chan_id = pdata->acpm_chan_id;
  	shared_ctx->speedy_channel = pdata->speedy_channel;
  
@@ -1401,7 +1530,7 @@ index f5e5990f5..756d0a956 100644
  	regmap_common = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_COMMON,
  						  pdata->regmap_cfg_common, true);
  	if (IS_ERR(regmap_common))
-@@ -537,9 +681,39 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+@@ -537,9 +809,39 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
  
  static void sec_pmic_acpm_shutdown(struct platform_device *pdev)
  {
@@ -1441,7 +1570,7 @@ index f5e5990f5..756d0a956 100644
  static const struct sec_pmic_acpm_platform_data s2mpg10_data = {
  	.device_type = S2MPG10,
  	.acpm_chan_id = 2,
-@@ -562,6 +736,7 @@ static const struct sec_pmic_acpm_platform_data s2mpg11_data = {
+@@ -562,6 +864,7 @@ static const struct sec_pmic_acpm_platform_data s2mpg11_data = {
  static const struct of_device_id sec_pmic_acpm_of_match[] = {
  	{ .compatible = "samsung,s2mpg10-pmic", .data = &s2mpg10_data, },
  	{ .compatible = "samsung,s2mpg11-pmic", .data = &s2mpg11_data, },

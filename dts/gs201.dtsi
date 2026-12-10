@@ -323,11 +323,13 @@
 			 * GPIO_ALIVE. Bank layout (pins, 0x20 stride, EINT offsets) matches gs101,
 			 * verified on lynx: gpa9 CON 0xf00000f0 (pin 7 = EINT, TCPC IRQ),
 			 * EINT_CON/MASK/PEND of gpa9 at +0x718/+0x918/+0xa18. IRQs are the gs201
-			 * ones (downstream IRQ_ALIVE_EINTn). DEV: gs101 compatible, no pclk yet
-			 * (CMU_APM not described), alias pinctrl0 selects the ALIVE bank table.
+			 * ones (downstream IRQ_ALIVE_EINTn). DEV: gs101 compatible, alias
+			 * pinctrl0 selects the ALIVE bank table.
 			 */
 			compatible = "google,gs101-pinctrl";
 			reg = <0x180d0000 0x1000>;
+			clocks = <&cmu_apm CLK_GOUT_BLK_APM_UID_APBIF_GPIO_ALIVE_IPCLKPORT_PCLK>;
+			clock-names = "pclk";
 
 			wakeup-interrupt-controller {
 				compatible = "google,gs101-wakeup-eint",

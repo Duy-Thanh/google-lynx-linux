@@ -325,6 +325,7 @@
 &acpm_ipc {
 	pmic {
 		compatible = "samsung,s2mpg12-pmic";
-		interrupts-extended = <&gpa0 6 IRQ_TYPE_LEVEL_LOW>;
+		/* PMIC -> I3C IBI -> APM -> VGPIO2AP INTC0 -> SPI 72 (downstream) */
+		interrupts-extended = <&gic GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH 0>;
 	};
 };

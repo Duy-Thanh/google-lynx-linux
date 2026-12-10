@@ -88,3 +88,35 @@ ABL.
   boot-on), so no regulator driver is required for the current hardware.
 - When regulators are described, start with fixed/always-on descriptions
   of the measured values; never let Linux touch BUCK1M..5M.
+
+## Interrupts (gs201)
+
+Not a GPIO line. Downstream `s2mpg12-irq.c` and boot #106..#108 confirm:
+
+    S2MPG12 --I3C IBI--> APM (VGPIO RX monitor @ 0x18101704)
+            --> SYSREG_VGPIO2AP INTC0 (@ 0x182F0000, IPEND @ +0x290)
+            --> GIC SPI 72 (INTID 104), level high
+
+`gpa0-6` (`m_pmic_irq`) is only a pinctrl state in downstream; the PMIC node
+uses SPI 72.
+
+State left by ABL: COMMON `IBIM1` = 0x20 (bit 0 IRQSRC already unmasked),
+`IBIM2` = 0xff, PM `INT1M..INT5M` = 0xff (everything masked). INTC0
+`+0x288`/`+0x28C` = 0xffffffff are enables (SPI 72 pends in GICD_ISPENDR3
+bit 8 as soon as an IBI arrives).
+
+RX monitor byte 0: bit 0 = main PMIC (`S2MPG12_PMIC_M`), bit 1 = sub PMIC.
+
+Handler order (DEV, `sec-acpm.c`):
+
+1. read INTC0 IPEND and the RX monitor;
+2. if main PMIC: read PM `INT1..INT5` (read-to-clear, this drops the IBI);
+3. only then write IPEND back to ack.
+
+Downstream acks IPEND first; the still-asserted IBI then re-latches it and
+every event produces a second, empty interrupt. Acking last gives exactly
+one interrupt per event.
+
+Unmasked so far: PM `INT1M` = 0xfc (PWRONF bit 0 = press, PWRONR bit 1 =
+release). The first read after boot returns stale masked bits as well
+(seen: `32 09 80 00 00`), which is harmless.
