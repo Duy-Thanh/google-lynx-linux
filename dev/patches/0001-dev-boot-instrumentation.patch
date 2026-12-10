@@ -1,3 +1,62 @@
+diff --git a/Documentation/devicetree/bindings/firmware/google,gs101-acpm-ipc.yaml b/Documentation/devicetree/bindings/firmware/google,gs101-acpm-ipc.yaml
+index e68f9c3ca..5a80b6ca0 100644
+--- a/Documentation/devicetree/bindings/firmware/google,gs101-acpm-ipc.yaml
++++ b/Documentation/devicetree/bindings/firmware/google,gs101-acpm-ipc.yaml
+@@ -22,7 +22,9 @@ description: |
+ 
+ properties:
+   compatible:
+-    const: google,gs101-acpm-ipc
++    enum:
++      - google,gs101-acpm-ipc
++      - google,gs201-acpm-ipc
+ 
+   "#clock-cells":
+     const: 1
+diff --git a/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml b/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml
+index c109c1f7a..713a4e594 100644
+--- a/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml
++++ b/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml
+@@ -20,9 +20,13 @@ description:
+ 
+ properties:
+   compatible:
+-    enum:
+-      - google,gs101-mbox
+-      - samsung,exynos850-mbox
++    oneOf:
++      - enum:
++          - google,gs101-mbox
++          - samsung,exynos850-mbox
++      - items:
++          - const: google,gs201-mbox
++          - const: google,gs101-mbox
+ 
+   reg:
+     maxItems: 1
+diff --git a/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml b/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
+index a1b3d9e6a..931e068b7 100644
+--- a/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
++++ b/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
+@@ -26,6 +26,7 @@ properties:
+   compatible:
+     enum:
+       - google,gs101-usb31drd-phy
++      - google,gs201-usb31drd-phy
+       - samsung,exynos2200-usb32drd-phy
+       - samsung,exynos5250-usbdrd-phy
+       - samsung,exynos5420-usbdrd-phy
+@@ -138,7 +139,9 @@ allOf:
+       properties:
+         compatible:
+           contains:
+-            const: google,gs101-usb31drd-phy
++            enum:
++              - google,gs101-usb31drd-phy
++              - google,gs201-usb31drd-phy
+     then:
+       allOf:
+         - $ref: /schemas/usb/usb-switch.yaml#
 diff --git a/arch/arm64/boot/dts/exynos/google/Makefile b/arch/arm64/boot/dts/exynos/google/Makefile
 index 7385f82b0..91e6dbbac 100644
 --- a/arch/arm64/boot/dts/exynos/google/Makefile
@@ -11,10 +70,10 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..efb6d9fba
+index 000000000..84d5c4f6c
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
-@@ -0,0 +1,359 @@
+@@ -0,0 +1,405 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Google Pixel 7a (lynx)
@@ -37,6 +96,19 @@ index 000000000..efb6d9fba
 +
 +	/* ABL selects the SoC DTB by this (stock value); unused while booting the built-in DTB */
 +	soc_id = <0x09855001>;
++
++	/*
++	 * DEV stage 3a-5: reboot reasons for ABL in the MAX77759 nvmem, values
++	 * from gs101-pixel-common.dtsi (same ABL family). Only bootloader and
++	 * recovery for now.
++	 */
++	reboot-mode {
++		compatible = "nvmem-reboot-mode";
++		nvmem-cells = <&nvmem_reboot_mode>;
++		nvmem-cell-names = "reboot-mode";
++		mode-bootloader = <0x800000fc>;
++		mode-recovery = <0x800000ff>;
++	};
 +
 +	chosen {
 +		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
@@ -343,6 +415,39 @@ index 000000000..efb6d9fba
 +		compatible = "maxim,max77759-fg";
 +		reg = <0x36>;
 +		shunt-resistor-micro-ohms = <5000>;
++		power-supplies = <&max77759_pmic>;
++	};
++
++	/*
++	 * MAX77759 top/PMIC + charger, DEV stage 3a-4: mainline max77759 MFD
++	 * and max77759-charger, as gs101-pixel-common.dtsi. INTB is gpa9-4 on
++	 * lynx (downstream max77759 irq-gpio), gpa8-3 on Pixel 6. The charger
++	 * driver programs CC 2.27 A / FV 4.30 V (its defaults, no
++	 * monitored-battery yet) and follows the TCPM power supply.
++	 */
++	max77759_pmic: pmic@66 {
++		compatible = "maxim,max77759";
++		reg = <0x66>;
++		interrupts-extended = <&gpa9 4 IRQ_TYPE_LEVEL_LOW>;
++
++		interrupt-controller;
++		#interrupt-cells = <2>;
++		power-supplies = <&maxtcpci>;
++
++		/* DEV stage 3a-5: boot-mode cells read by ABL, as on Pixel 6 */
++		nvmem-0 {
++			compatible = "maxim,max77759-nvmem";
++
++			nvmem-layout {
++				compatible = "fixed-layout";
++				#address-cells = <1>;
++				#size-cells = <1>;
++
++				nvmem_reboot_mode: reboot-mode@0 {
++					reg = <0x0 0x4>;
++				};
++			};
++		};
 +	};
 +};
 +
@@ -376,7 +481,7 @@ index 000000000..efb6d9fba
 +};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..c03427d64
+index 000000000..4f6fbb86d
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 @@ -0,0 +1,934 @@
@@ -393,6 +498,7 @@ index 000000000..c03427d64
 + */
 +
 +#include <dt-bindings/clock/google,gs201.h>
++#include <dt-bindings/clock/google,gs201-acpm.h>
 +#include <dt-bindings/interrupt-controller/arm-gic.h>
 +#include <dt-bindings/thermal/thermal.h>
 +#include <dt-bindings/soc/samsung,exynos-usi.h>
@@ -501,7 +607,7 @@ index 000000000..c03427d64
 +			compatible = "arm,cortex-a55";
 +			reg = <0x0000>;
 +			enable-method = "psci";
-+			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
++			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL0>;
 +			operating-points-v2 = <&cpucl0_opp_table>;
 +			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <250>;
@@ -512,7 +618,7 @@ index 000000000..c03427d64
 +			compatible = "arm,cortex-a55";
 +			reg = <0x0100>;
 +			enable-method = "psci";
-+			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
++			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL0>;
 +			operating-points-v2 = <&cpucl0_opp_table>;
 +			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <250>;
@@ -523,7 +629,7 @@ index 000000000..c03427d64
 +			compatible = "arm,cortex-a55";
 +			reg = <0x0200>;
 +			enable-method = "psci";
-+			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
++			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL0>;
 +			operating-points-v2 = <&cpucl0_opp_table>;
 +			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <250>;
@@ -534,7 +640,7 @@ index 000000000..c03427d64
 +			compatible = "arm,cortex-a55";
 +			reg = <0x0300>;
 +			enable-method = "psci";
-+			clocks = <&acpm_ipc 2>;	/* ACPM DVFS CPUCL0 */
++			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL0>;
 +			operating-points-v2 = <&cpucl0_opp_table>;
 +			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <250>;
@@ -545,7 +651,7 @@ index 000000000..c03427d64
 +			compatible = "arm,cortex-a78";
 +			reg = <0x0400>;
 +			enable-method = "psci";
-+			clocks = <&acpm_ipc 3>;	/* ACPM DVFS CPUCL1 */
++			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL1>;
 +			operating-points-v2 = <&cpucl1_opp_table>;
 +			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <927>;
@@ -556,7 +662,7 @@ index 000000000..c03427d64
 +			compatible = "arm,cortex-a78";
 +			reg = <0x0500>;
 +			enable-method = "psci";
-+			clocks = <&acpm_ipc 3>;	/* ACPM DVFS CPUCL1 */
++			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL1>;
 +			operating-points-v2 = <&cpucl1_opp_table>;
 +			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <927>;
@@ -567,7 +673,7 @@ index 000000000..c03427d64
 +			compatible = "arm,cortex-x1";
 +			reg = <0x0600>;
 +			enable-method = "psci";
-+			clocks = <&acpm_ipc 4>;	/* ACPM DVFS CPUCL2 */
++			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL2>;
 +			operating-points-v2 = <&cpucl2_opp_table>;
 +			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <1024>;
@@ -578,7 +684,7 @@ index 000000000..c03427d64
 +			compatible = "arm,cortex-x1";
 +			reg = <0x0700>;
 +			enable-method = "psci";
-+			clocks = <&acpm_ipc 4>;	/* ACPM DVFS CPUCL2 */
++			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_CPUCL2>;
 +			operating-points-v2 = <&cpucl2_opp_table>;
 +			#cooling-cells = <2>;
 +			capacity-dmips-mhz = <1024>;
@@ -789,7 +895,6 @@ index 000000000..c03427d64
 +			shmem = <&apm_sram>;
 +			/* DEV stage 3b-2: ACPM TMU sensor ids (0 BIG .. 5 TPU) */
 +			#thermal-sensor-cells = <1>;
-+			/* DEV stage 3c-1: ACPM DVFS clocks, gs101 ids (0 MIF .. 13 BO) */
 +			#clock-cells = <1>;
 +		};
 +	};
@@ -987,7 +1092,7 @@ index 000000000..c03427d64
 +
 +		usbdrd31_phy: phy@11200000 {
 +			/* gs201 USB31DRD PHY: same IP as gs101, different addresses */
-+			compatible = "google,gs101-usb31drd-phy";
++			compatible = "google,gs201-usb31drd-phy";
 +			reg = <0x11200000 0x0200>,
 +			      <0x11100000 0x0800>,
 +			      <0x110f0000 0x2800>;
@@ -1527,6 +1632,44 @@ index b3e994bd5..bc65b8b80 100644
  obj-$(CONFIG_EXYNOS_ACPM_CLK)		+= clk-acpm.o
  obj-$(CONFIG_S3C64XX_COMMON_CLK)	+= clk-s3c64xx.o
  obj-$(CONFIG_S5PV210_COMMON_CLK)	+= clk-s5pv210.o clk-s5pv210-audss.o
+diff --git a/drivers/clk/samsung/clk-acpm.c b/drivers/clk/samsung/clk-acpm.c
+index d5f1e73e0..f00225a20 100644
+--- a/drivers/clk/samsung/clk-acpm.c
++++ b/drivers/clk/samsung/clk-acpm.c
+@@ -72,6 +72,12 @@ static const struct acpm_clk_variant gs101_acpm_clks[] = {
+ 	ACPM_CLK("bo"),
+ };
+ 
++/*
++ * gs201 exposes the same DVFS domains as gs101, with the same ids and order
++ * (ACPM_DVFS_MIF .. ACPM_DVFS_BO, 0x0B040000 .. 0x0B04000D downstream).
++ */
++#define gs201_acpm_clks gs101_acpm_clks
++
+ static unsigned long bypass_acpm_exynos850_get_rate(struct clk_hw *hw,
+ 						    unsigned long parent_rate)
+ {
+@@ -91,6 +97,12 @@ static const struct acpm_clk_driver_data acpm_clk_gs101 = {
+ 	.mbox_chan_id = 0,
+ };
+ 
++static const struct acpm_clk_driver_data acpm_clk_gs201 = {
++	.clks = gs201_acpm_clks,
++	.nr_clks = ARRAY_SIZE(gs201_acpm_clks),
++	.mbox_chan_id = 0,
++};
++
+ static unsigned long acpm_clk_recalc_rate(struct clk_hw *hw,
+ 					  unsigned long parent_rate)
+ {
+@@ -203,6 +215,7 @@ static int acpm_clk_probe(struct platform_device *pdev)
+ static const struct platform_device_id acpm_clk_id[] = {
+ 	{ .name = "exynos850-acpm-clk", (kernel_ulong_t)&acpm_clk_exynos850 },
+ 	{ .name = "gs101-acpm-clk", (kernel_ulong_t)&acpm_clk_gs101 },
++	{ .name = "gs201-acpm-clk", (kernel_ulong_t)&acpm_clk_gs201 },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(platform, acpm_clk_id);
 diff --git a/drivers/clocksource/exynos_mct.c b/drivers/clocksource/exynos_mct.c
 index da09f467a..bdaaff85e 100644
 --- a/drivers/clocksource/exynos_mct.c
@@ -1540,7 +1683,7 @@ index da09f467a..bdaaff85e 100644
 +// TIMER_OF_DECLARE(exynos4210, "samsung,exynos4210-mct", mct_init_spi);
 +// TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
 diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
-index a575caf87..49cc70706 100644
+index a575caf87..6d2919a8d 100644
 --- a/drivers/firmware/samsung/exynos-acpm.c
 +++ b/drivers/firmware/samsung/exynos-acpm.c
 @@ -23,6 +23,7 @@
@@ -1608,35 +1751,10 @@ index a575caf87..49cc70706 100644
  static int acpm_probe(struct platform_device *pdev)
  {
  	const struct acpm_match_data *match_data;
-@@ -741,17 +792,31 @@ static int acpm_probe(struct platform_device *pdev)
+@@ -753,6 +804,17 @@ static int acpm_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "Failed to add devm action.\n");
  
- 	platform_set_drvdata(pdev, acpm);
- 
--	acpm_clk_pdev = platform_device_register_data(dev,
--						match_data->acpm_clk_dev_name,
--						PLATFORM_DEVID_NONE, NULL, 0);
--	if (IS_ERR(acpm_clk_pdev))
--		return dev_err_probe(dev, PTR_ERR(acpm_clk_pdev),
--				     "Failed to register ACPM clocks device.\n");
-+	/* DEV(lynx): gs201 has no ACPM DVFS clock device (yet) */
-+	if (match_data->acpm_clk_dev_name) {
-+		acpm_clk_pdev = platform_device_register_data(dev,
-+							match_data->acpm_clk_dev_name,
-+							PLATFORM_DEVID_NONE, NULL, 0);
-+		if (IS_ERR(acpm_clk_pdev))
-+			return dev_err_probe(dev, PTR_ERR(acpm_clk_pdev),
-+					     "Failed to register ACPM clocks device.\n");
-+
-+		ret = devm_add_action_or_reset(dev, acpm_clk_pdev_unregister,
-+					       acpm_clk_pdev);
-+		if (ret)
-+			return dev_err_probe(dev, ret, "Failed to add devm action.\n");
-+	}
- 
--	ret = devm_add_action_or_reset(dev, acpm_clk_pdev_unregister,
--				       acpm_clk_pdev);
--	if (ret)
--		return dev_err_probe(dev, ret, "Failed to add devm action.\n");
 +	/*
 +	 * DEV(lynx) 3b-2: SoC temperatures as thermal zones, read-only.
 +	 * Every get_temp is one ACPM TMU READ_TEMP on channel 9 (as downstream
@@ -1647,21 +1765,18 @@ index a575caf87..49cc70706 100644
 +	 */
 +	if (of_device_is_compatible(dev->of_node, "google,gs201-acpm-ipc"))
 +		acpm_dev_tmu_register(dev, acpm);
- 
++
  	return devm_of_platform_populate(dev);
  }
-@@ -880,11 +945,25 @@ static const struct acpm_match_data acpm_gs101 = {
+ 
+@@ -880,11 +942,21 @@ static const struct acpm_match_data acpm_gs101 = {
  	.acpm_clk_dev_name = "gs101-acpm-clk",
  };
  
-+/* DEV(lynx): same protocol and initdata base as gs101 (downstream initdata-base 0xA000) */
++/* gs201: same protocol and initdata location as gs101 */
 +static const struct acpm_match_data acpm_gs201 = {
 +	.initdata_base = ACPM_GS101_INITDATA_BASE,
-+	/*
-+	 * DEV stage 3c-1: same ACPM DVFS domains, ids and order as gs101
-+	 * (downstream gs201.h ACPM_DVFS_MIF..BO = 0x0B040000..0D, channel 0).
-+	 */
-+	.acpm_clk_dev_name = "gs101-acpm-clk",
++	.acpm_clk_dev_name = "gs201-acpm-clk",
 +};
 +
  static const struct of_device_id acpm_match[] = {
@@ -2046,64 +2161,63 @@ index f5e5990f5..41cb242b8 100644
  };
  MODULE_DEVICE_TABLE(of, sec_pmic_acpm_of_match);
 diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
-index 73fad5709..412d4b2aa 100644
+index 73fad5709..62d2bf27b 100644
 --- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
 +++ b/drivers/phy/samsung/phy-exynos5-usbdrd.c
-@@ -1634,8 +1634,10 @@ static int exynos850_usbdrd_utmi_init(struct exynos5_usbdrd_phy *phy_drd)
- 	reg &= ~HSP_FSV_OUT_EN;
- 	writel(reg, regs_base + EXYNOS850_DRD_HSP);
+@@ -489,6 +489,7 @@ struct exynos5_usbdrd_phy_drvdata {
+ 	u32 pmu_offset_usbdrd0_phy;
+ 	u32 pmu_offset_usbdrd0_phy_ss;
+ 	u32 pmu_offset_usbdrd1_phy;
++	bool keep_pma_on;
+ };
  
-+	/* DEV(lynx): test - skip PIPE3 override + PMA low-power on gs201 */
- 	if (ss_ports)
--		exynos5_usbdrd_usb_v3p1_pipe_override(phy_drd);
-+		dev_info(phy_drd->dev, "DEVPHY skip pipe_override (ss_ports=%u)\n",
-+			 ss_ports);
+ /**
+@@ -1524,7 +1525,14 @@ exynos5_usbdrd_usb_v3p1_pipe_override(struct exynos5_usbdrd_phy *phy_drd)
+ 	reg |= LINKCTRL_FORCE_PIPE_EN | LINKCTRL_FORCE_RXELECIDLE;
+ 	writel(reg, regs_base + EXYNOS850_DRD_LINKCTRL);
  
- 	return 0;
- }
-@@ -1740,6 +1742,25 @@ static int exynos5_usbdrd_gs101_pipe3_init(struct exynos5_usbdrd_phy *phy_drd)
- 	return exynos5_usbdrd_usbdp_g2_v4_pma_check_cdr_lock(phy_drd);
- }
- 
-+/* DEV(lynx): trace PHY init/exit and dump link/PHY regs */
-+static void gs201_dev_dump(struct exynos5_usbdrd_phy *phy_drd,
-+			   struct phy_usb_instance *inst, const char *tag)
-+{
-+	void __iomem *b = phy_drd->reg_phy;
+-	/* PMA disable */
++	/*
++	 * PMA disable. Not on SoCs where the USB 2.0 link stops working with the
++	 * combo PHY PMA in low power (gs201: the vendor driver only does this
++	 * when the PHY has no SuperSpeed capability).
++	 */
++	if (phy_drd->drv_data->keep_pma_on)
++		return;
 +
-+	dev_info(phy_drd->dev,
-+		 "DEVPHY %s id=%d LINKCTRL=%08x LINKPORT=%08x CLKRST=%08x UTMI=%08x HSP=%08x HSPTEST=%08x PARA=%08x SSPPLL=%08x\n",
-+		 tag, inst->phy_cfg->id,
-+		 readl(b + EXYNOS850_DRD_LINKCTRL),
-+		 readl(b + EXYNOS850_DRD_LINKPORT),
-+		 readl(b + EXYNOS850_DRD_CLKRST),
-+		 readl(b + EXYNOS850_DRD_UTMI),
-+		 readl(b + EXYNOS850_DRD_HSP),
-+		 readl(b + EXYNOS850_DRD_HSP_TEST),
-+		 readl(b + 0x58),
-+		 readl(b + EXYNOS850_DRD_SSPPLLCTL));
-+}
-+
- static int exynos5_usbdrd_gs101_phy_init(struct phy *phy)
- {
- 	struct phy_usb_instance *inst = phy_get_drvdata(phy);
-@@ -1756,13 +1777,16 @@ static int exynos5_usbdrd_gs101_phy_init(struct phy *phy)
- 			return ret;
- 		}
- 	}
-+	gs201_dev_dump(phy_drd, inst, "init-enter");
- 	/*
- 	 * ... and ungate power via PMU. Without this here, we get an SError
- 	 * trying to access PMA registers
- 	 */
- 	exynos5_usbdrd_phy_isol(inst, false);
-+	gs201_dev_dump(phy_drd, inst, "init-after-isol");
+ 	reg = readl(regs_base + EXYNOS850_DRD_SECPMACTL);
+ 	reg |= SECPMACTL_PMA_LOW_PWR;
+ 	writel(reg, regs_base + EXYNOS850_DRD_SECPMACTL);
+@@ -2919,10 +2927,29 @@ static const struct exynos5_usbdrd_phy_drvdata gs101_usbd31rd_phy = {
+ 	.n_regulators			= ARRAY_SIZE(gs101_regulator_names),
+ };
  
- 	ret = exynos850_usbdrd_phy_init(phy);
-+	gs201_dev_dump(phy_drd, inst, "init-done");
- 	if (ret) {
- 		exynos5_usbdrd_phy_isol(inst, true);
- 		if (inst->phy_cfg->id == EXYNOS5_DRDPHY_UTMI)
++static const struct exynos5_usbdrd_phy_drvdata gs201_usbd31rd_phy = {
++	.phy_cfg			= phy_cfg_gs101,
++	.n_phy_cfg			= ARRAY_SIZE(phy_cfg_gs101),
++	.phy_tunes			= gs101_tunes,
++	.phy_ops			= &gs101_usbdrd_phy_ops,
++	.pmu_offset_usbdrd0_phy		= GS101_PHY_CTRL_USB20,
++	.pmu_offset_usbdrd0_phy_ss	= GS101_PHY_CTRL_USBDP,
++	.clk_names			= gs101_clk_names,
++	.n_clks				= ARRAY_SIZE(gs101_clk_names),
++	.core_clk_names			= exynos5_core_clk_names,
++	.n_core_clks			= ARRAY_SIZE(exynos5_core_clk_names),
++	.regulator_names		= gs101_regulator_names,
++	.n_regulators			= ARRAY_SIZE(gs101_regulator_names),
++	.keep_pma_on			= true,
++};
++
+ static const struct of_device_id exynos5_usbdrd_phy_of_match[] = {
+ 	{
+ 		.compatible = "google,gs101-usb31drd-phy",
+ 		.data = &gs101_usbd31rd_phy
++	}, {
++		.compatible = "google,gs201-usb31drd-phy",
++		.data = &gs201_usbd31rd_phy
+ 	}, {
+ 		.compatible = "samsung,exynos2200-usb32drd-phy",
+ 		.data = &exynos2200_usb32drd_phy,
 diff --git a/drivers/phy/samsung/phy-gs101-ufs.c b/drivers/phy/samsung/phy-gs101-ufs.c
 index a15e1f453..2011a1a2c 100644
 --- a/drivers/phy/samsung/phy-gs101-ufs.c
