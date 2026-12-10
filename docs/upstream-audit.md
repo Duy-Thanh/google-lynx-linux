@@ -47,6 +47,14 @@ Sources: `dev/patches/0001-dev-boot-instrumentation.patch` (changes to
 - cpufreq-dt OPP tables + cooling maps (as gs101.dtsi).
 - `build-kernel.sh` config fragment handling (repo only).
 
+## Status
+
+| Item | State |
+|---|---|
+| B9 ACPM clocks | done (#125): `gs201-acpm-clk` entry, `google,gs201-acpm.h`, acpm-ipc + mbox bindings, clk child registration back to mainline code |
+| B4 USB PHY | done (#126): `google,gs201-usb31drd-phy` with `keep_pma_on` (pipe override kept, PMA not put in low power, as the vendor driver does for SS-capable PHYs); DEVPHY dumps removed; replug OK |
+| B3 MCT | done (#127): exynos_mct.c back to mainline. Our DT has no MCT node (it only broke the stock-DT boot); arch timer at 24.576 MHz. Describing MCT needs CMU_MISC first |
+
 ## Proposed order
 
 1. U1: split the patch: `debug/` (A) vs feature patches, one topic each.
