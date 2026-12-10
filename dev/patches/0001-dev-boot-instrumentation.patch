@@ -374,10 +374,10 @@ index 000000000..bd7155ad7
 +};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..738e9108b
+index 000000000..c4221cad7
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,670 @@
+@@ -0,0 +1,672 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -570,6 +570,8 @@ index 000000000..738e9108b
 +			shmem = <&apm_sram>;
 +			/* DEV stage 3b-2: ACPM TMU sensor ids (0 BIG .. 5 TPU) */
 +			#thermal-sensor-cells = <1>;
++			/* DEV stage 3c-1: ACPM DVFS clocks, gs101 ids (0 MIF .. 13 BO) */
++			#clock-cells = <1>;
 +		};
 +	};
 +
@@ -1274,7 +1276,7 @@ index da09f467a..bdaaff85e 100644
 +// TIMER_OF_DECLARE(exynos4210, "samsung,exynos4210-mct", mct_init_spi);
 +// TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
 diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
-index a575caf87..d2af71012 100644
+index a575caf87..49cc70706 100644
 --- a/drivers/firmware/samsung/exynos-acpm.c
 +++ b/drivers/firmware/samsung/exynos-acpm.c
 @@ -23,6 +23,7 @@
@@ -1384,13 +1386,18 @@ index a575caf87..d2af71012 100644
  
  	return devm_of_platform_populate(dev);
  }
-@@ -880,11 +945,20 @@ static const struct acpm_match_data acpm_gs101 = {
+@@ -880,11 +945,25 @@ static const struct acpm_match_data acpm_gs101 = {
  	.acpm_clk_dev_name = "gs101-acpm-clk",
  };
  
 +/* DEV(lynx): same protocol and initdata base as gs101 (downstream initdata-base 0xA000) */
 +static const struct acpm_match_data acpm_gs201 = {
 +	.initdata_base = ACPM_GS101_INITDATA_BASE,
++	/*
++	 * DEV stage 3c-1: same ACPM DVFS domains, ids and order as gs101
++	 * (downstream gs201.h ACPM_DVFS_MIF..BO = 0x0B040000..0D, channel 0).
++	 */
++	.acpm_clk_dev_name = "gs101-acpm-clk",
 +};
 +
  static const struct of_device_id acpm_match[] = {
