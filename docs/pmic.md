@@ -120,3 +120,19 @@ one interrupt per event.
 Unmasked so far: PM `INT1M` = 0xfc (PWRONF bit 0 = press, PWRONR bit 1 =
 release). The first read after boot returns stale masked bits as well
 (seen: `32 09 80 00 00`), which is harmless.
+
+### Mainline irqchip (B7, #133)
+
+`irq-gs201-vgpio2ap.c` owns INTC0 (`reg = <0x182f0280 0x20>`). Register map
+found by writing test patterns to an unused bit:
+
+| offset | name | access |
+|---|---|---|
+| +0x288 | IEN_SET | write 1 = enable, reads the enable mask |
+| +0x28C | IEN_CLR | write 1 = disable, reads the enable mask |
+| +0x290 | IPEND | latched pending, write 1 = clear |
+
+Line 0 = main PMIC (S2MPG12), RX monitor bit 0 likewise; line 1 is
+presumably the sub PMIC (not verified). `gpa0-6` stays in func 2 (routed to
+APM); gs101 mainline takes it as EINT, gs201 must not.
+

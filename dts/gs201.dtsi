@@ -406,23 +406,21 @@
 			compatible = "google,gs201-acpm-ipc";
 			mboxes = <&ap2apm_mailbox>;
 			shmem = <&apm_sram>;
-			/* DEV stage 3b-2: ACPM TMU sensor ids (0 BIG .. 5 TPU) */
-			#thermal-sensor-cells = <1>;
 			#clock-cells = <1>;
 		};
 	};
 
 	/*
-	 * DEV stage 3b-2: SoC temperatures read over ACPM (read-only, APM keeps
-	 * owning the TMU). Critical trip at 115 C (downstream pause_threshold)
-	 * as a last-resort shutdown. DEV stage 3c-3: CPU zones also have a
+	 * SoC temperatures from the ACPM TMU (sensor = ACPM zone id: 0 BIG,
+	 * 1 MID, 2 LITTLE, 3 G3D, 4 ISP, 5 TPU). Critical trip at 115 C
+	 * (downstream pause_threshold) as a last-resort shutdown. DEV stage 3c-3: CPU zones also have a
 	 * passive trip at 85 C throttling their cluster through cpufreq.
 	 */
 	thermal-zones {
 		big-thermal {
 			polling-delay-passive = <250>;
 			polling-delay = <1000>;
-			thermal-sensors = <&acpm_ipc 0>;
+			thermal-sensors = <&tmu 0>;
 
 			trips {
 				big_passive: big-passive {
@@ -450,7 +448,7 @@
 		mid-thermal {
 			polling-delay-passive = <250>;
 			polling-delay = <1000>;
-			thermal-sensors = <&acpm_ipc 1>;
+			thermal-sensors = <&tmu 1>;
 
 			trips {
 				mid_passive: mid-passive {
@@ -478,7 +476,7 @@
 		little-thermal {
 			polling-delay-passive = <250>;
 			polling-delay = <1000>;
-			thermal-sensors = <&acpm_ipc 2>;
+			thermal-sensors = <&tmu 2>;
 
 			trips {
 				little_passive: little-passive {
@@ -508,7 +506,7 @@
 		g3d-thermal {
 			polling-delay-passive = <0>;
 			polling-delay = <1000>;
-			thermal-sensors = <&acpm_ipc 3>;
+			thermal-sensors = <&tmu 3>;
 
 			trips {
 				g3d_crit: g3d-critical {
@@ -522,7 +520,7 @@
 		isp-thermal {
 			polling-delay-passive = <0>;
 			polling-delay = <1000>;
-			thermal-sensors = <&acpm_ipc 4>;
+			thermal-sensors = <&tmu 4>;
 
 			trips {
 				isp_crit: isp-critical {
@@ -536,7 +534,7 @@
 		tpu-thermal {
 			polling-delay-passive = <0>;
 			polling-delay = <1000>;
-			thermal-sensors = <&acpm_ipc 5>;
+			thermal-sensors = <&tmu 5>;
 
 			trips {
 				tpu_crit: tpu-critical {
@@ -707,6 +705,25 @@
 			clock-names = "watchdog", "watchdog_src";
 			samsung,syscon-phandle = <&pmu_system_controller>;
 			samsung,cluster-index = <1>;
+		};
+
+		vgpio2ap: interrupt-controller@182f0280 {
+			compatible = "google,gs201-vgpio2ap";
+			reg = <0x182f0280 0x20>;
+			interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH 0>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		tmu: thermal-sensor@100a0000 {
+			compatible = "google,gs201-tmu";
+			reg = <0x100a0000 0x800>, <0x100b0000 0x800>;
+			clocks = <&cmu_misc CLK_GOUT_BLK_MISC_UID_TMU_TOP_IPCLKPORT_PCLK>,
+				 <&cmu_misc CLK_GOUT_BLK_MISC_UID_TMU_SUB_IPCLKPORT_PCLK>;
+			interrupts = <GIC_SPI 801 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 802 IRQ_TYPE_LEVEL_HIGH 0>;
+			#thermal-sensor-cells = <1>;
+			samsung,acpm-ipc = <&acpm_ipc>;
 		};
 
 		pinctrl_gpio_alive: pinctrl@180d0000 {

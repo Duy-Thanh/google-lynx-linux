@@ -13,6 +13,65 @@ index e68f9c3ca..5a80b6ca0 100644
  
    "#clock-cells":
      const: 1
+diff --git a/Documentation/devicetree/bindings/interrupt-controller/google,gs201-vgpio2ap.yaml b/Documentation/devicetree/bindings/interrupt-controller/google,gs201-vgpio2ap.yaml
+new file mode 100644
+index 000000000..7dc82ebfd
+--- /dev/null
++++ b/Documentation/devicetree/bindings/interrupt-controller/google,gs201-vgpio2ap.yaml
+@@ -0,0 +1,53 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/interrupt-controller/google,gs201-vgpio2ap.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Google gs201 VGPIO2AP interrupt combiner
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description:
++  The APM firmware of the Google gs201 SoC forwards virtual GPIO events,
++  such as the in-band interrupts of the S2MPG12 and S2MPG13 PMICs, to the
++  application processor through the INTC0 block of SYSREG_VGPIO2AP. Up to
++  32 level sources are combined into one GIC interrupt. Line 0 is the main
++  PMIC (S2MPG12).
++
++properties:
++  compatible:
++    const: google,gs201-vgpio2ap
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++
++  interrupt-controller: true
++
++  "#interrupt-cells":
++    const: 2
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - interrupt-controller
++  - "#interrupt-cells"
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    interrupt-controller@182f0280 {
++        compatible = "google,gs201-vgpio2ap";
++        reg = <0x182f0280 0x20>;
++        interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH 0>;
++        interrupt-controller;
++        #interrupt-cells = <2>;
++    };
 diff --git a/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml b/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml
 index c109c1f7a..713a4e594 100644
 --- a/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml
@@ -101,6 +160,76 @@ index 1feb6a6fc..1a9633bef 100644
                - samsung,exynos8890-pinctrl
      then:
        required:
+diff --git a/Documentation/devicetree/bindings/thermal/google,gs101-tmu-top.yaml b/Documentation/devicetree/bindings/thermal/google,gs101-tmu-top.yaml
+index 75560ebca..3f5a030f7 100644
+--- a/Documentation/devicetree/bindings/thermal/google,gs101-tmu-top.yaml
++++ b/Documentation/devicetree/bindings/thermal/google,gs101-tmu-top.yaml
+@@ -25,17 +25,27 @@ description:
+ 
+ properties:
+   compatible:
+-    const: google,gs101-tmu-top
++    enum:
++      - google,gs101-tmu-top
++      - google,gs201-tmu
+ 
+   reg:
+-    maxItems: 1
++    minItems: 1
++    items:
++      - description: TMU_TOP registers
++      - description: TMU_SUB registers
+ 
+   clocks:
++    minItems: 1
+     items:
+-      - description: APB peripheral clock (PCLK) for TMU register access.
++      - description: APB peripheral clock (PCLK) for TMU_TOP register access.
++      - description: APB peripheral clock (PCLK) for TMU_SUB register access.
+ 
+   interrupts:
+-    maxItems: 1
++    minItems: 1
++    items:
++      - description: TMU_TOP interrupt
++      - description: TMU_SUB interrupt
+ 
+   "#thermal-sensor-cells":
+     const: 1
+@@ -52,6 +62,33 @@ required:
+   - "#thermal-sensor-cells"
+   - samsung,acpm-ipc
+ 
++allOf:
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-tmu
++    then:
++      description:
++        One ACPM TMU instance covers both the TMU_TOP and TMU_SUB blocks.
++        The sensor specifier is the ACPM thermal zone id (0 BIG, 1 MID,
++        2 LITTLE, 3 G3D, 4 ISP, 5 TPU, 6 AUR).
++      properties:
++        reg:
++          minItems: 2
++        clocks:
++          minItems: 2
++        interrupts:
++          minItems: 2
++    else:
++      properties:
++        reg:
++          maxItems: 1
++        clocks:
++          maxItems: 1
++        interrupts:
++          maxItems: 1
++
+ additionalProperties: false
+ 
+ examples:
 diff --git a/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml b/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
 index 710ce493f..6e40fe274 100644
 --- a/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
@@ -167,7 +296,7 @@ index 7385f82b0..91e6dbbac 100644
 +	gs201-lynx.dtb
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 new file mode 100644
-index 000000000..84d5c4f6c
+index 000000000..7768f413e
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201-lynx.dts
 @@ -0,0 +1,405 @@
@@ -572,16 +701,16 @@ index 000000000..84d5c4f6c
 +&acpm_ipc {
 +	pmic {
 +		compatible = "samsung,s2mpg12-pmic";
-+		/* PMIC -> I3C IBI -> APM -> VGPIO2AP INTC0 -> SPI 72 (downstream) */
-+		interrupts-extended = <&gic GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH 0>;
++		/* PMIC -> I3C IBI -> APM -> VGPIO2AP line 0 */
++		interrupts-extended = <&vgpio2ap 0 IRQ_TYPE_LEVEL_HIGH>;
 +	};
 +};
 diff --git a/arch/arm64/boot/dts/exynos/google/gs201.dtsi b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
 new file mode 100644
-index 000000000..132624b9e
+index 000000000..3de4bffbd
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/google/gs201.dtsi
-@@ -0,0 +1,955 @@
+@@ -0,0 +1,972 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
@@ -990,23 +1119,21 @@ index 000000000..132624b9e
 +			compatible = "google,gs201-acpm-ipc";
 +			mboxes = <&ap2apm_mailbox>;
 +			shmem = <&apm_sram>;
-+			/* DEV stage 3b-2: ACPM TMU sensor ids (0 BIG .. 5 TPU) */
-+			#thermal-sensor-cells = <1>;
 +			#clock-cells = <1>;
 +		};
 +	};
 +
 +	/*
-+	 * DEV stage 3b-2: SoC temperatures read over ACPM (read-only, APM keeps
-+	 * owning the TMU). Critical trip at 115 C (downstream pause_threshold)
-+	 * as a last-resort shutdown. DEV stage 3c-3: CPU zones also have a
++	 * SoC temperatures from the ACPM TMU (sensor = ACPM zone id: 0 BIG,
++	 * 1 MID, 2 LITTLE, 3 G3D, 4 ISP, 5 TPU). Critical trip at 115 C
++	 * (downstream pause_threshold) as a last-resort shutdown. DEV stage 3c-3: CPU zones also have a
 +	 * passive trip at 85 C throttling their cluster through cpufreq.
 +	 */
 +	thermal-zones {
 +		big-thermal {
 +			polling-delay-passive = <250>;
 +			polling-delay = <1000>;
-+			thermal-sensors = <&acpm_ipc 0>;
++			thermal-sensors = <&tmu 0>;
 +
 +			trips {
 +				big_passive: big-passive {
@@ -1034,7 +1161,7 @@ index 000000000..132624b9e
 +		mid-thermal {
 +			polling-delay-passive = <250>;
 +			polling-delay = <1000>;
-+			thermal-sensors = <&acpm_ipc 1>;
++			thermal-sensors = <&tmu 1>;
 +
 +			trips {
 +				mid_passive: mid-passive {
@@ -1062,7 +1189,7 @@ index 000000000..132624b9e
 +		little-thermal {
 +			polling-delay-passive = <250>;
 +			polling-delay = <1000>;
-+			thermal-sensors = <&acpm_ipc 2>;
++			thermal-sensors = <&tmu 2>;
 +
 +			trips {
 +				little_passive: little-passive {
@@ -1092,7 +1219,7 @@ index 000000000..132624b9e
 +		g3d-thermal {
 +			polling-delay-passive = <0>;
 +			polling-delay = <1000>;
-+			thermal-sensors = <&acpm_ipc 3>;
++			thermal-sensors = <&tmu 3>;
 +
 +			trips {
 +				g3d_crit: g3d-critical {
@@ -1106,7 +1233,7 @@ index 000000000..132624b9e
 +		isp-thermal {
 +			polling-delay-passive = <0>;
 +			polling-delay = <1000>;
-+			thermal-sensors = <&acpm_ipc 4>;
++			thermal-sensors = <&tmu 4>;
 +
 +			trips {
 +				isp_crit: isp-critical {
@@ -1120,7 +1247,7 @@ index 000000000..132624b9e
 +		tpu-thermal {
 +			polling-delay-passive = <0>;
 +			polling-delay = <1000>;
-+			thermal-sensors = <&acpm_ipc 5>;
++			thermal-sensors = <&tmu 5>;
 +
 +			trips {
 +				tpu_crit: tpu-critical {
@@ -1291,6 +1418,25 @@ index 000000000..132624b9e
 +			clock-names = "watchdog", "watchdog_src";
 +			samsung,syscon-phandle = <&pmu_system_controller>;
 +			samsung,cluster-index = <1>;
++		};
++
++		vgpio2ap: interrupt-controller@182f0280 {
++			compatible = "google,gs201-vgpio2ap";
++			reg = <0x182f0280 0x20>;
++			interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupt-controller;
++			#interrupt-cells = <2>;
++		};
++
++		tmu: thermal-sensor@100a0000 {
++			compatible = "google,gs201-tmu";
++			reg = <0x100a0000 0x800>, <0x100b0000 0x800>;
++			clocks = <&cmu_misc CLK_GOUT_BLK_MISC_UID_TMU_TOP_IPCLKPORT_PCLK>,
++				 <&cmu_misc CLK_GOUT_BLK_MISC_UID_TMU_SUB_IPCLKPORT_PCLK>;
++			interrupts = <GIC_SPI 801 IRQ_TYPE_LEVEL_HIGH 0>,
++				     <GIC_SPI 802 IRQ_TYPE_LEVEL_HIGH 0>;
++			#thermal-sensor-cells = <1>;
++			samsung,acpm-ipc = <&acpm_ipc>;
 +		};
 +
 +		pinctrl_gpio_alive: pinctrl@180d0000 {
@@ -1775,93 +1921,10 @@ index d5f1e73e0..f00225a20 100644
  };
  MODULE_DEVICE_TABLE(platform, acpm_clk_id);
 diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
-index a575caf87..6d2919a8d 100644
+index a575caf87..e07babaaa 100644
 --- a/drivers/firmware/samsung/exynos-acpm.c
 +++ b/drivers/firmware/samsung/exynos-acpm.c
-@@ -23,6 +23,7 @@
- #include <linux/mutex.h>
- #include <linux/math.h>
- #include <linux/of.h>
-+#include <linux/thermal.h>
- #include <linux/of_address.h>
- #include <linux/of_platform.h>
- #include <linux/platform_device.h>
-@@ -697,6 +698,56 @@ static const struct acpm_ops exynos_acpm_driver_ops = {
- 	},
- };
- 
-+/* DEV(lynx) 3b-2: read-only ACPM TMU thermal sensors (see acpm_probe) */
-+#define ACPM_DEV_TMU_CHAN	9
-+#define ACPM_DEV_TMU_NUM	6
-+
-+struct acpm_dev_tmu_sensor {
-+	struct acpm_info *acpm;
-+	u8 id;
-+};
-+
-+static int acpm_dev_tmu_get_temp(struct thermal_zone_device *tz, int *temp)
-+{
-+	struct acpm_dev_tmu_sensor *s = thermal_zone_device_priv(tz);
-+	int t = 0, ret;
-+
-+	ret = acpm_tmu_read_temp(&s->acpm->handle, ACPM_DEV_TMU_CHAN, s->id, &t);
-+	if (ret)
-+		return ret;
-+
-+	*temp = t * 1000;
-+	return 0;
-+}
-+
-+static const struct thermal_zone_device_ops acpm_dev_tmu_ops = {
-+	.get_temp = acpm_dev_tmu_get_temp,
-+};
-+
-+static void acpm_dev_tmu_register(struct device *dev, struct acpm_info *acpm)
-+{
-+	struct acpm_dev_tmu_sensor *s;
-+	struct thermal_zone_device *tzd;
-+	int i, n = 0;
-+
-+	s = devm_kcalloc(dev, ACPM_DEV_TMU_NUM, sizeof(*s), GFP_KERNEL);
-+	if (!s)
-+		return;
-+
-+	for (i = 0; i < ACPM_DEV_TMU_NUM; i++) {
-+		s[i].acpm = acpm;
-+		s[i].id = i;
-+		tzd = devm_thermal_of_zone_register(dev, i, &s[i], &acpm_dev_tmu_ops);
-+		if (IS_ERR(tzd)) {
-+			if (PTR_ERR(tzd) != -ENODEV)
-+				dev_err(dev, "LYNX: TMU %d zone: %ld\n", i, PTR_ERR(tzd));
-+			continue;
-+		}
-+		n++;
-+	}
-+	dev_info(dev, "LYNX: %d ACPM TMU thermal zones registered\n", n);
-+}
-+
- static int acpm_probe(struct platform_device *pdev)
- {
- 	const struct acpm_match_data *match_data;
-@@ -753,6 +804,17 @@ static int acpm_probe(struct platform_device *pdev)
- 	if (ret)
- 		return dev_err_probe(dev, ret, "Failed to add devm action.\n");
- 
-+	/*
-+	 * DEV(lynx) 3b-2: SoC temperatures as thermal zones, read-only.
-+	 * Every get_temp is one ACPM TMU READ_TEMP on channel 9 (as downstream
-+	 * gs201.dtsi acpm_tmu): no tz_control, threshold or interrupt changes,
-+	 * APM keeps owning the TMU. Downstream gs201 TMU ids: 0 BIG, 1 MID,
-+	 * 2 LITTLE, 3 G3D, 4 ISP, 5 TPU. Zones come from DT (thermal-sensors =
-+	 * <&acpm_ipc id>).
-+	 */
-+	if (of_device_is_compatible(dev->of_node, "google,gs201-acpm-ipc"))
-+		acpm_dev_tmu_register(dev, acpm);
-+
- 	return devm_of_platform_populate(dev);
- }
- 
-@@ -880,11 +942,21 @@ static const struct acpm_match_data acpm_gs101 = {
+@@ -880,11 +880,21 @@ static const struct acpm_match_data acpm_gs101 = {
  	.acpm_clk_dev_name = "gs101-acpm-clk",
  };
  
@@ -1883,303 +1946,313 @@ index a575caf87..6d2919a8d 100644
  	{},
  };
  MODULE_DEVICE_TABLE(of, acpm_match);
-diff --git a/drivers/mfd/sec-acpm.c b/drivers/mfd/sec-acpm.c
-index f5e5990f5..41cb242b8 100644
---- a/drivers/mfd/sec-acpm.c
-+++ b/drivers/mfd/sec-acpm.c
-@@ -8,8 +8,13 @@
+diff --git a/drivers/irqchip/Kconfig b/drivers/irqchip/Kconfig
+index ca915fca0..929307b71 100644
+--- a/drivers/irqchip/Kconfig
++++ b/drivers/irqchip/Kconfig
+@@ -698,6 +698,16 @@ config THEAD_C900_ACLINT_SSWI
+ 	bool
+ 	select ACLINT_SSWI
  
- #include <linux/array_size.h>
- #include <linux/bitops.h>
-+#include <linux/delay.h>
- #include <linux/device.h>
-+#include <linux/io.h>
-+#include <linux/input.h>
++config GS201_VGPIO2AP_IRQ
++	bool "Google gs201 VGPIO2AP interrupt combiner"
++	depends on ARCH_EXYNOS || COMPILE_TEST
++	select IRQ_DOMAIN
++	default ARCH_EXYNOS
++	help
++	  Interrupt combiner through which the APM firmware forwards virtual
++	  GPIO events, such as the S2MPG12/S2MPG13 PMIC interrupts, to the
++	  application processor on Google gs201 (Tensor G2).
++
+ config EXYNOS_IRQ_COMBINER
+ 	bool "Samsung Exynos IRQ combiner support" if COMPILE_TEST
+ 	depends on (ARCH_EXYNOS && ARM) || COMPILE_TEST
+diff --git a/drivers/irqchip/Makefile b/drivers/irqchip/Makefile
+index 16a5fd126..a2a86adb1 100644
+--- a/drivers/irqchip/Makefile
++++ b/drivers/irqchip/Makefile
+@@ -10,6 +10,7 @@ obj-$(CONFIG_ARCH_BCM2835)		+= irq-bcm2836.o
+ obj-$(CONFIG_ARCH_ACTIONS)		+= irq-owl-sirq.o
+ obj-$(CONFIG_DAVINCI_CP_INTC)		+= irq-davinci-cp-intc.o
+ obj-$(CONFIG_EXYNOS_IRQ_COMBINER)	+= exynos-combiner.o
++obj-$(CONFIG_GS201_VGPIO2AP_IRQ)	+= irq-gs201-vgpio2ap.o
+ obj-$(CONFIG_ECONET_EN751221_INTC)	+= irq-econet-en751221.o
+ obj-$(CONFIG_FARADAY_FTINTC010)		+= irq-ftintc010.o
+ obj-$(CONFIG_ARCH_HIP04)		+= irq-hip04.o
+diff --git a/drivers/irqchip/irq-gs201-vgpio2ap.c b/drivers/irqchip/irq-gs201-vgpio2ap.c
+new file mode 100644
+index 000000000..192bc76e5
+--- /dev/null
++++ b/drivers/irqchip/irq-gs201-vgpio2ap.c
+@@ -0,0 +1,152 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Google gs201 VGPIO2AP interrupt combiner
++ *
++ * The APM firmware forwards "virtual GPIO" events (e.g. the S2MPG12/S2MPG13
++ * PMIC I3C in-band interrupts it receives) to the application processor
++ * through the INTC0 block of SYSREG_VGPIO2AP. Up to 32 sources are combined
++ * into one level-high GIC SPI.
++ *
++ *   IEN_SET (+0x08): write 1 to enable a source, reads the enable mask
++ *   IEN_CLR (+0x0c): write 1 to disable a source, reads the enable mask
++ *   IPEND   (+0x10): latched pending sources, write 1 to clear
++ *
++ * A pending bit re-latches while its source is still asserted, so it is only
++ * cleared once the consumer has handled (and thereby dropped) the source,
++ * i.e. when the line is unmasked again.
++ */
++
++#include <linux/bits.h>
 +#include <linux/interrupt.h>
- #include <linux/firmware/samsung/exynos-acpm-protocol.h>
-+#include <linux/mfd/core.h>
- #include <linux/mfd/samsung/core.h>
- #include <linux/mfd/samsung/rtc.h>
- #include <linux/mfd/samsung/s2mpg10.h>
-@@ -35,6 +40,10 @@ struct sec_pmic_acpm_platform_data {
- 	const struct regmap_config *regmap_cfg_pmic;
- 	const struct regmap_config *regmap_cfg_rtc;
- 	const struct regmap_config *regmap_cfg_meter;
++#include <linux/io.h>
++#include <linux/irq.h>
++#include <linux/irqchip/chained_irq.h>
++#include <linux/irqdomain.h>
++#include <linux/mod_devicetable.h>
++#include <linux/platform_device.h>
 +
-+	/* DEV(lynx): probe-only, read CHIPID over ACPM, no sub-devices/IRQ */
-+	bool dev_probe_only;
-+	unsigned int chipid_reg;
- };
- 
- static const struct regmap_range s2mpg10_common_registers[] = {
-@@ -474,6 +483,266 @@ static struct regmap *sec_pmic_acpm_regmap_init(struct device *dev,
- 	return regmap;
- }
- 
-+/*
-+ * DEV(lynx): read the RTC once. The time registers are a buffer: RUDR
-+ * (self-clearing, same latch Android uses for every read) copies the live
-+ * counter into it. We dump the buffer before and after, and only set RUDR
-+ * when no other UPDATE bit is pending.
-+ */
-+static void sec_pmic_acpm_dev_rtc(struct device *dev,
-+				  const struct sec_pmic_acpm_platform_data *pdata,
-+				  struct sec_pmic_acpm_shared_bus_context *shared_ctx)
-+{
-+	struct regmap *rtc;
-+	unsigned int ctrl, upd;
-+	u8 t[7];
-+	int ret, i;
++#define VGPIO2AP_IEN_SET	0x08
++#define VGPIO2AP_IEN_CLR	0x0c
++#define VGPIO2AP_IPEND		0x10
 +
-+	/* attached: rtc-s5m finds it via dev_get_regmap(parent, "rtc") */
-+	rtc = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_RTC,
-+					pdata->regmap_cfg_rtc, true);
-+	if (IS_ERR(rtc))
-+		return;
++#define VGPIO2AP_NR_IRQS	32
 +
-+	ret = regmap_read(rtc, S2MPG10_RTC_CTRL, &ctrl);
-+	ret = ret ?: regmap_read(rtc, S2MPG10_RTC_UPDATE, &upd);
-+	if (ret) {
-+		dev_err(dev, "LYNX: RTC ctrl/update read failed: %d\n", ret);
-+		return;
-+	}
-+	dev_info(dev, "LYNX: RTC CTRL=0x%02x UPDATE=0x%02x\n", ctrl, upd);
-+
-+	for (i = 0; i < 2; i++) {
-+		if (i == 1) {
-+			if (upd & ~S2MPS_RTC_RUDR_MASK & 0xff) {
-+				dev_warn(dev, "LYNX: RTC UPDATE busy, skip RUDR\n");
-+				return;
-+			}
-+			ret = regmap_write(rtc, S2MPG10_RTC_UPDATE, upd | S2MPS_RTC_RUDR_MASK);
-+			if (ret) {
-+				dev_err(dev, "LYNX: RUDR failed: %d\n", ret);
-+				return;
-+			}
-+			usleep_range(1000, 2000);
-+		}
-+		ret = regmap_bulk_read(rtc, S2MPG10_RTC_SEC, t, ARRAY_SIZE(t));
-+		if (ret) {
-+			dev_err(dev, "LYNX: RTC time read failed: %d\n", ret);
-+			return;
-+		}
-+		dev_info(dev, "LYNX: RTC %s raw %7ph -> 20%02u-%02u-%02u %02u:%02u:%02u (24h=%d)\n",
-+			 i ? "latched" : "buffer", t,
-+			 t[6] & 0x7f, t[5] & 0x0f, t[4] & 0x1f,
-+			 t[2] & ((ctrl & MODEL24_MASK) ? 0x1f : 0x0f), t[1] & 0x7f, t[0] & 0x7f,
-+			 !!(ctrl & MODEL24_MASK));
-+	}
-+}
-+
-+/*
-+ * DEV(lynx): dump the S2MPG12 PMIC-block configuration ABL left behind
-+ * (buck/LDO CTRL and OUT registers). Pure reads; INT1..INT5 (0x00-0x04,
-+ * read-to-clear) and their masks are skipped.
-+ */
-+static struct regmap *sec_pmic_acpm_dev_pmic_dump(struct device *dev,
-+					struct sec_pmic_acpm_shared_bus_context *shared_ctx)
-+{
-+	static const struct { u8 start, end; } ranges[] = {
-+		{ 0x05, 0x09 },	/* INT1M..INT5M (masks only, not the read-to-clear INTx) */
-+		{ 0x0a, 0x4f },	/* STATUS, PWRON/OFFSRC, PM_CTRL, B1M..B10M CTRL/OUT1, L1M..L28M, LDO_CTRL */
-+		{ 0xc0, 0xdf },	/* B1M..B10M OUT2, L11M..L22M CTRL2 */
-+	};
-+	static const struct regmap_config cfg = {
-+		.name = "pmic-dump",
-+		.reg_bits = ACPM_ADDR_BITS,
-+		.val_bits = 8,
-+		.max_register = 0xff,
-+		.cache_type = REGCACHE_NONE,
-+	};
-+	struct regmap *pm;
-+	u8 buf[16];
-+	int r, i, n, ret;
-+
-+	pm = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_PMIC, &cfg, false);
-+	if (IS_ERR(pm))
-+		return pm;
-+
-+	for (r = 0; r < ARRAY_SIZE(ranges); r++) {
-+		for (i = ranges[r].start; i <= ranges[r].end; i += n) {
-+			n = min_t(int, 16 - (i & 0xf), ranges[r].end - i + 1);
-+			ret = regmap_bulk_read(pm, i, buf, n);
-+			if (ret) {
-+				dev_err(dev, "LYNX: PMIC[0x%02x] read failed: %d\n", i, ret);
-+				return ERR_PTR(ret);
-+			}
-+			dev_info(dev, "LYNX: PMIC[0x%02x] %*ph\n", i, n, buf);
-+		}
-+	}
-+
-+	return pm;
-+}
-+
-+/*
-+ * DEV(lynx) 2g-b: S2MPG12 interrupt path on gs201 (from downstream s2mpg12-irq.c):
-+ *   PMIC -> I3C IBI -> APM -> VGPIO2AP INTC0 -> GIC SPI 72 (level high)
-+ * Handler: ack INTC0 IPEND (write back what was read), read the IBI source from
-+ * the VGPIO RX monitor, then read PM INT1..INT5 (read-to-clear) which drops
-+ * the IBI. Only PWRONF/PWRONR are unmasked (PM INT1M = 0xfc).
-+ */
-+#define LYNX_VGPIO2AP_IPEND	0x182f0290
-+#define LYNX_VGPIO_RX_MONITOR	0x18101704
-+
-+struct sec_pmic_acpm_dev_irq {
-+	struct device *dev;
-+	struct regmap *pm;
-+	void __iomem *ipend;
-+	void __iomem *rxmon;
-+	struct input_dev *pwrkey;
++struct gs201_vgpio2ap {
++	void __iomem *base;
++	struct irq_domain *domain;
 +};
 +
-+static irqreturn_t sec_pmic_acpm_dev_irq_thread(int irq, void *data)
++static void gs201_vgpio2ap_mask(struct irq_data *d)
 +{
-+	struct sec_pmic_acpm_dev_irq *ctx = data;
-+	u32 pend, ibi;
-+	u8 st[5] = { };
-+	int ret;
++	struct gs201_vgpio2ap *vg = irq_data_get_irq_chip_data(d);
 +
-+	pend = readl(ctx->ipend);
-+	ibi = readl(ctx->rxmon);
-+
-+	ret = 0;
-+	if (ibi & 0x1)	/* S2MPG12_PMIC_M_MASK */
-+		ret = regmap_bulk_read(ctx->pm, 0x00, st, ARRAY_SIZE(st));
-+
-+	/*
-+	 * Ack INTC0 only after INT1..5 were read: that drops the IBI, so the
-+	 * pending bit does not re-latch (downstream acks first and gets a
-+	 * second, empty interrupt per event).
-+	 */
-+	writel(pend, ctx->ipend);
-+
-+	/* 2g-c: power key (PWRONF = pressed, PWRONR = released) */
-+	if (ctx->pwrkey && !ret) {
-+		if (st[0] & BIT(0)) {
-+			input_report_key(ctx->pwrkey, KEY_POWER, 1);
-+			input_sync(ctx->pwrkey);
-+		}
-+		if (st[0] & BIT(1)) {
-+			input_report_key(ctx->pwrkey, KEY_POWER, 0);
-+			input_sync(ctx->pwrkey);
-+		}
-+	}
-+
-+	dev_info(ctx->dev, "LYNX: irq ipend=0x%08x ibi=0x%08x INT1..5 %5ph (ret %d)%s%s\n",
-+		 pend, ibi, st, ret,
-+		 st[0] & BIT(0) ? " PWRON-press" : "",
-+		 st[0] & BIT(1) ? " PWRON-release" : "");
-+
-+	return IRQ_HANDLED;
++	writel(BIT(irqd_to_hwirq(d)), vg->base + VGPIO2AP_IEN_CLR);
 +}
 +
-+static void sec_pmic_acpm_dev_irq_init(struct device *dev, struct regmap *pm)
++static void gs201_vgpio2ap_unmask(struct irq_data *d)
 +{
-+	struct sec_pmic_acpm_dev_irq *ctx;
-+	unsigned int v = 0;
-+	int irq, ret;
++	struct gs201_vgpio2ap *vg = irq_data_get_irq_chip_data(d);
++	u32 bit = BIT(irqd_to_hwirq(d));
 +
-+	irq = platform_get_irq(to_platform_device(dev), 0);
-+	if (irq < 0)
-+		return;
-+
-+	ctx = devm_kzalloc(dev, sizeof(*ctx), GFP_KERNEL);
-+	if (!ctx)
-+		return;
-+	ctx->dev = dev;
-+	ctx->pm = pm;
-+	ctx->ipend = devm_ioremap(dev, LYNX_VGPIO2AP_IPEND, 4);
-+	ctx->rxmon = devm_ioremap(dev, LYNX_VGPIO_RX_MONITOR, 4);
-+	if (!ctx->ipend || !ctx->rxmon) {
-+		dev_err(dev, "LYNX: VGPIO ioremap failed\n");
-+		return;
-+	}
-+
-+	ctx->pwrkey = devm_input_allocate_device(dev);
-+	if (ctx->pwrkey) {
-+		ctx->pwrkey->name = "s2mpg12-pwrkey";
-+		ctx->pwrkey->phys = "s2mpg12-pwrkey/input0";
-+		input_set_capability(ctx->pwrkey, EV_KEY, KEY_POWER);
-+		ret = input_register_device(ctx->pwrkey);
-+		if (ret) {
-+			dev_err(dev, "LYNX: pwrkey input register failed: %d\n", ret);
-+			ctx->pwrkey = NULL;
-+		}
-+	}
-+
-+	/* unmask PWRONF/PWRONR only (bits 0/1 of PM INT1M) */
-+	ret = regmap_write(pm, 0x05, 0xfc);
-+	ret = ret ?: regmap_read(pm, 0x05, &v);
-+	dev_info(dev, "LYNX: PM INT1M := 0xfc -> 0x%02x (ret %d)\n", v, ret);
-+	if (ret)
-+		return;
-+
-+	ret = devm_request_threaded_irq(dev, irq, NULL, sec_pmic_acpm_dev_irq_thread,
-+					IRQF_ONESHOT, "s2mpg12-lynx", ctx);
-+	if (ret)
-+		dev_err(dev, "LYNX: request irq %d failed: %d\n", irq, ret);
-+	else
-+		dev_info(dev, "LYNX: PMIC irq %d requested\n", irq);
++	/* the source has been serviced: drop the stale latch, then enable */
++	writel(bit, vg->base + VGPIO2AP_IPEND);
++	writel(bit, vg->base + VGPIO2AP_IEN_SET);
 +}
 +
-+static int sec_pmic_acpm_dev_probe(struct device *dev,
-+				   const struct sec_pmic_acpm_platform_data *pdata,
-+				   struct sec_pmic_acpm_shared_bus_context *shared_ctx)
++static int gs201_vgpio2ap_set_type(struct irq_data *d, unsigned int type)
 +{
-+	struct regmap *regmap_common;
-+	unsigned int val;
-+	int ret;
++	/* the APM raises its sources as levels, nothing to configure */
++	return type == IRQ_TYPE_LEVEL_HIGH ? 0 : -EINVAL;
++}
 +
-+	regmap_common = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_COMMON,
-+						  pdata->regmap_cfg_common, false);
-+	if (IS_ERR(regmap_common))
-+		return PTR_ERR(regmap_common);
++static struct irq_chip gs201_vgpio2ap_chip = {
++	.name		= "vgpio2ap",
++	.irq_mask	= gs201_vgpio2ap_mask,
++	.irq_unmask	= gs201_vgpio2ap_unmask,
++	.irq_set_type	= gs201_vgpio2ap_set_type,
++	.flags		= IRQCHIP_SKIP_SET_WAKE,
++};
 +
-+	ret = regmap_read(regmap_common, pdata->chipid_reg, &val);
-+	if (ret)
-+		return dev_err_probe(dev, ret, "LYNX: CHIPID read failed\n");
++static void gs201_vgpio2ap_handler(struct irq_desc *desc)
++{
++	struct gs201_vgpio2ap *vg = irq_desc_get_handler_data(desc);
++	struct irq_chip *chip = irq_desc_get_chip(desc);
++	unsigned long pending;
++	unsigned int hwirq;
 +
-+	dev_info(dev, "LYNX: COMMON[0x%02x] CHIPID = 0x%02x\n", pdata->chipid_reg, val);
++	chained_irq_enter(chip, desc);
 +
-+	/* DEV(lynx): IBI masks (gate PMIC -> I3C IBI -> APM -> VGPIO2AP) */
-+	{
-+		unsigned int m1, m2;
++	pending = readl(vg->base + VGPIO2AP_IPEND) &
++		  readl(vg->base + VGPIO2AP_IEN_SET);
++	if (!pending)
++		handle_bad_irq(desc);
 +
-+		if (!regmap_read(regmap_common, 0x0f, &m1) &&
-+		    !regmap_read(regmap_common, 0x10, &m2))
-+			dev_info(dev, "LYNX: COMMON IBIM1=0x%02x IBIM2=0x%02x\n", m1, m2);
-+	}
++	for_each_set_bit(hwirq, &pending, VGPIO2AP_NR_IRQS)
++		generic_handle_domain_irq(vg->domain, hwirq);
 +
-+	{
-+		struct regmap *pm = sec_pmic_acpm_dev_pmic_dump(dev, shared_ctx);
++	chained_irq_exit(chip, desc);
++}
 +
-+		if (!IS_ERR(pm))
-+			sec_pmic_acpm_dev_irq_init(dev, pm);
-+	}
-+
-+	if (pdata->regmap_cfg_rtc) {
-+		static const struct mfd_cell rtc_cell = { .name = "s2mpg10-rtc", };
-+
-+		sec_pmic_acpm_dev_rtc(dev, pdata, shared_ctx);
-+
-+		/*
-+		 * rtc-s5m in S2MPG10 mode (same RTC block). No "alarm" IRQ
-+		 * resource: the alarm feature stays off and the parent's
-+		 * sec_pmic_dev (NULL here) is never touched.
-+		 */
-+		ret = devm_mfd_add_devices(dev, PLATFORM_DEVID_NONE, &rtc_cell, 1,
-+					   NULL, 0, NULL);
-+		if (ret)
-+			dev_err(dev, "LYNX: rtc cell add failed: %d\n", ret);
-+	}
++static int gs201_vgpio2ap_map(struct irq_domain *d, unsigned int virq,
++			      irq_hw_number_t hw)
++{
++	irq_set_chip_data(virq, d->host_data);
++	irq_set_chip_and_handler(virq, &gs201_vgpio2ap_chip, handle_level_irq);
++	irq_set_noprobe(virq);
 +
 +	return 0;
 +}
 +
- static int sec_pmic_acpm_probe(struct platform_device *pdev)
- {
- 	struct regmap *regmap_common, *regmap_pmic, *regmap;
-@@ -491,10 +760,6 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
++static const struct irq_domain_ops gs201_vgpio2ap_domain_ops = {
++	.map	= gs201_vgpio2ap_map,
++	.xlate	= irq_domain_xlate_twocell,
++};
++
++static int gs201_vgpio2ap_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct gs201_vgpio2ap *vg;
++	int parent;
++
++	vg = devm_kzalloc(dev, sizeof(*vg), GFP_KERNEL);
++	if (!vg)
++		return -ENOMEM;
++
++	vg->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(vg->base))
++		return PTR_ERR(vg->base);
++
++	parent = platform_get_irq(pdev, 0);
++	if (parent < 0)
++		return parent;
++
++	/*
++	 * Mask everything until a consumer requests its line. The firmware
++	 * leaves all sources enabled; stale latches are dropped on unmask.
++	 */
++	writel(GENMASK(VGPIO2AP_NR_IRQS - 1, 0), vg->base + VGPIO2AP_IEN_CLR);
++
++	vg->domain = irq_domain_create_linear(dev_fwnode(dev), VGPIO2AP_NR_IRQS,
++					      &gs201_vgpio2ap_domain_ops, vg);
++	if (!vg->domain)
++		return -ENOMEM;
++
++	irq_set_chained_handler_and_data(parent, gs201_vgpio2ap_handler, vg);
++
++	return 0;
++}
++
++static const struct of_device_id gs201_vgpio2ap_of_match[] = {
++	{ .compatible = "google,gs201-vgpio2ap" },
++	{ /* sentinel */ }
++};
++
++static struct platform_driver gs201_vgpio2ap_driver = {
++	.probe = gs201_vgpio2ap_probe,
++	.driver = {
++		.name = "gs201-vgpio2ap",
++		.of_match_table = gs201_vgpio2ap_of_match,
++		.suppress_bind_attrs = true,
++	},
++};
++builtin_platform_driver(gs201_vgpio2ap_driver);
+diff --git a/drivers/mfd/sec-acpm.c b/drivers/mfd/sec-acpm.c
+index f5e5990f5..f2888d12e 100644
+--- a/drivers/mfd/sec-acpm.c
++++ b/drivers/mfd/sec-acpm.c
+@@ -14,6 +14,7 @@
+ #include <linux/mfd/samsung/rtc.h>
+ #include <linux/mfd/samsung/s2mpg10.h>
+ #include <linux/mfd/samsung/s2mpg11.h>
++#include <linux/mfd/samsung/s2mpg12.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -365,6 +366,102 @@ static const struct regmap_config s2mpg11_regmap_config_meter = {
+ 	.cache_type = REGCACHE_FLAT,
+ };
+ 
++static const struct regmap_range s2mpg12_common_registers[] = {
++	regmap_reg_range(0x00, 0x10), /* VGPIO, I3C, IBI, CHIPID, IBIM */
++};
++
++static const struct regmap_range s2mpg12_common_ro_registers[] = {
++	regmap_reg_range(0x05, 0x0b), /* IBIx, CHIPID */
++	regmap_reg_range(0x0e, 0x0e), /* I3C_STA */
++};
++
++static const struct regmap_range s2mpg12_common_nonvolatile_registers[] = {
++	regmap_reg_range(0x0b, 0x0b), /* CHIPID */
++};
++
++static const struct regmap_access_table s2mpg12_common_wr_table = {
++	.yes_ranges = s2mpg12_common_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_common_registers),
++	.no_ranges = s2mpg12_common_ro_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg12_common_ro_registers),
++};
++
++static const struct regmap_access_table s2mpg12_common_rd_table = {
++	.yes_ranges = s2mpg12_common_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_common_registers),
++};
++
++static const struct regmap_access_table s2mpg12_common_volatile_table = {
++	.no_ranges = s2mpg12_common_nonvolatile_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg12_common_nonvolatile_registers),
++};
++
++static const struct regmap_config s2mpg12_regmap_config_common = {
++	.name = "common",
++	.reg_bits = ACPM_ADDR_BITS,
++	.val_bits = 8,
++	.max_register = S2MPG12_COMMON_IBIM2,
++	.wr_table = &s2mpg12_common_wr_table,
++	.rd_table = &s2mpg12_common_rd_table,
++	.volatile_table = &s2mpg12_common_volatile_table,
++	.cache_type = REGCACHE_MAPLE,
++};
++
++static const struct regmap_range s2mpg12_pmic_registers[] = {
++	regmap_reg_range(0x00, 0xec), /* All PMIC registers */
++};
++
++static const struct regmap_range s2mpg12_pmic_ro_registers[] = {
++	regmap_reg_range(0x00, 0x04), /* INTx */
++	regmap_reg_range(0x0a, 0x0e), /* STATUSx PWRONSRC OFFSRCx */
++};
++
++static const struct regmap_range s2mpg12_pmic_nonvolatile_registers[] = {
++	regmap_reg_range(0x05, 0x09), /* INTxM */
++};
++
++static const struct regmap_range s2mpg12_pmic_precious_registers[] = {
++	regmap_reg_range(0x00, 0x04), /* INTx */
++};
++
++static const struct regmap_access_table s2mpg12_pmic_wr_table = {
++	.yes_ranges = s2mpg12_pmic_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_pmic_registers),
++	.no_ranges = s2mpg12_pmic_ro_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg12_pmic_ro_registers),
++};
++
++static const struct regmap_access_table s2mpg12_pmic_rd_table = {
++	.yes_ranges = s2mpg12_pmic_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_pmic_registers),
++};
++
++static const struct regmap_access_table s2mpg12_pmic_volatile_table = {
++	.no_ranges = s2mpg12_pmic_nonvolatile_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg12_pmic_nonvolatile_registers),
++};
++
++static const struct regmap_access_table s2mpg12_pmic_precious_table = {
++	.yes_ranges = s2mpg12_pmic_precious_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_pmic_precious_registers),
++};
++
++/*
++ * No raw defaults: reading the whole block at init would also read (and so
++ * clear) the INTx registers. The cache fills on first access instead.
++ */
++static const struct regmap_config s2mpg12_regmap_config_pmic = {
++	.name = "pmic",
++	.reg_bits = ACPM_ADDR_BITS,
++	.val_bits = 8,
++	.max_register = S2MPG12_PMIC_SW_RESET,
++	.wr_table = &s2mpg12_pmic_wr_table,
++	.rd_table = &s2mpg12_pmic_rd_table,
++	.volatile_table = &s2mpg12_pmic_volatile_table,
++	.precious_table = &s2mpg12_pmic_precious_table,
++	.cache_type = REGCACHE_MAPLE,
++};
++
+ struct sec_pmic_acpm_shared_bus_context {
+ 	struct acpm_handle *acpm;
+ 	unsigned int acpm_chan_id;
+@@ -491,10 +588,6 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
  	if (IS_ERR(acpm))
  		return dev_err_probe(dev, PTR_ERR(acpm), "failed to get acpm\n");
  
@@ -2190,13 +2263,10 @@ index f5e5990f5..41cb242b8 100644
  	shared_ctx = devm_kzalloc_obj(dev, *shared_ctx);
  	if (!shared_ctx)
  		return -ENOMEM;
-@@ -503,6 +768,13 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+@@ -503,6 +596,10 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
  	shared_ctx->acpm_chan_id = pdata->acpm_chan_id;
  	shared_ctx->speedy_channel = pdata->speedy_channel;
  
-+	if (pdata->dev_probe_only)
-+		return sec_pmic_acpm_dev_probe(dev, pdata, shared_ctx);
-+
 +	irq = platform_get_irq(pdev, 0);
 +	if (irq < 0)
 +		return irq;
@@ -2204,47 +2274,42 @@ index f5e5990f5..41cb242b8 100644
  	regmap_common = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_COMMON,
  						  pdata->regmap_cfg_common, true);
  	if (IS_ERR(regmap_common))
-@@ -537,9 +809,39 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+@@ -520,10 +617,13 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+ 			return PTR_ERR(regmap);
+ 	}
  
- static void sec_pmic_acpm_shutdown(struct platform_device *pdev)
- {
-+	/* DEV(lynx): probe-only devices have no sec_pmic_dev drvdata */
-+	if (!dev_get_drvdata(&pdev->dev))
-+		return;
- 	sec_pmic_shutdown(&pdev->dev);
- }
+-	regmap = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_METER,
+-					   pdata->regmap_cfg_meter, true);
+-	if (IS_ERR(regmap))
+-		return PTR_ERR(regmap);
++	if (pdata->regmap_cfg_meter) {
++		regmap = sec_pmic_acpm_regmap_init(dev, shared_ctx,
++						   SEC_PMIC_ACPM_ACCESSTYPE_METER,
++						   pdata->regmap_cfg_meter, true);
++		if (IS_ERR(regmap))
++			return PTR_ERR(regmap);
++	}
  
-+/* DEV(lynx): S2MPG12 (gs201 main PMIC). COMMON block differs from S2MPG10. */
-+static const struct regmap_config s2mpg12_regmap_config_common = {
-+	.name = "common",
-+	.reg_bits = ACPM_ADDR_BITS,
-+	.val_bits = 8,
-+	.max_register = 0xff,
-+	.cache_type = REGCACHE_NONE,
-+};
-+
-+/* DEV(lynx): S2MPG12 RTC block is register-compatible with S2MPG10 */
-+static const struct regmap_config s2mpg12_regmap_config_rtc = {
-+	.name = "rtc",
-+	.reg_bits = ACPM_ADDR_BITS,
-+	.val_bits = 8,
-+	.max_register = S2MPG10_RTC_OSC_CTRL,
-+	.cache_type = REGCACHE_NONE,
-+};
-+
+ 	ret = sec_pmic_probe(dev, pdata->device_type, irq, regmap_pmic, NULL);
+ 	if (ret)
+@@ -550,6 +650,16 @@ static const struct sec_pmic_acpm_platform_data s2mpg10_data = {
+ 	.regmap_cfg_meter = &s2mpg10_regmap_config_meter,
+ };
+ 
++/* The S2MPG12 RTC block is register compatible with the S2MPG10 one. */
 +static const struct sec_pmic_acpm_platform_data s2mpg12_data = {
++	.device_type = S2MPG12,
 +	.acpm_chan_id = 2,
 +	.speedy_channel = 0,
 +	.regmap_cfg_common = &s2mpg12_regmap_config_common,
-+	.regmap_cfg_rtc = &s2mpg12_regmap_config_rtc,
-+	.dev_probe_only = true,
-+	.chipid_reg = 0x0b,
++	.regmap_cfg_pmic = &s2mpg12_regmap_config_pmic,
++	.regmap_cfg_rtc = &s2mpg10_regmap_config_rtc,
 +};
 +
- static const struct sec_pmic_acpm_platform_data s2mpg10_data = {
- 	.device_type = S2MPG10,
+ static const struct sec_pmic_acpm_platform_data s2mpg11_data = {
+ 	.device_type = S2MPG11,
  	.acpm_chan_id = 2,
-@@ -562,6 +864,7 @@ static const struct sec_pmic_acpm_platform_data s2mpg11_data = {
+@@ -562,6 +672,7 @@ static const struct sec_pmic_acpm_platform_data s2mpg11_data = {
  static const struct of_device_id sec_pmic_acpm_of_match[] = {
  	{ .compatible = "samsung,s2mpg10-pmic", .data = &s2mpg10_data, },
  	{ .compatible = "samsung,s2mpg11-pmic", .data = &s2mpg11_data, },
@@ -2252,6 +2317,130 @@ index f5e5990f5..41cb242b8 100644
  	{ },
  };
  MODULE_DEVICE_TABLE(of, sec_pmic_acpm_of_match);
+diff --git a/drivers/mfd/sec-common.c b/drivers/mfd/sec-common.c
+index f8525645c..49bf09663 100644
+--- a/drivers/mfd/sec-common.c
++++ b/drivers/mfd/sec-common.c
+@@ -60,6 +60,10 @@ static const struct resource s2mps11_rtc_resources[] = {
+ 	DEFINE_RES_IRQ_NAMED(S2MPS11_IRQ_RTCA0, "alarm"),
+ };
+ 
++static const struct mfd_cell s2mpg12_devs[] = {
++	MFD_CELL_NAME("s2mpg10-rtc"),
++};
++
+ static const struct mfd_cell s2mps11_devs[] = {
+ 	MFD_CELL_NAME("s2mps11-regulator"),
+ 	MFD_CELL_RES("s2mps14-rtc", s2mps11_rtc_resources),
+@@ -125,6 +129,7 @@ static void sec_pmic_dump_rev(struct sec_pmic_dev *sec_pmic)
+ 	switch (sec_pmic->device_type) {
+ 	case S2MPG10:
+ 	case S2MPG11:
++	case S2MPG12:
+ 		/* For s2mpg1x, the revision is in a different regmap */
+ 		return;
+ 	case S2MU005:
+@@ -247,6 +252,10 @@ int sec_pmic_probe(struct device *dev, int device_type, unsigned int irq,
+ 		sec_devs = s2mpg11_devs;
+ 		num_sec_devs = ARRAY_SIZE(s2mpg11_devs);
+ 		break;
++	case S2MPG12:
++		sec_devs = s2mpg12_devs;
++		num_sec_devs = ARRAY_SIZE(s2mpg12_devs);
++		break;
+ 	case S2MPS11X:
+ 		sec_devs = s2mps11_devs;
+ 		num_sec_devs = ARRAY_SIZE(s2mps11_devs);
+diff --git a/drivers/mfd/sec-irq.c b/drivers/mfd/sec-irq.c
+index 42862807b..3f9ccaf94 100644
+--- a/drivers/mfd/sec-irq.c
++++ b/drivers/mfd/sec-irq.c
+@@ -12,6 +12,7 @@
+ #include <linux/mfd/samsung/irq.h>
+ #include <linux/mfd/samsung/s2mpg10.h>
+ #include <linux/mfd/samsung/s2mpg11.h>
++#include <linux/mfd/samsung/s2mpg12.h>
+ #include <linux/mfd/samsung/s2mps11.h>
+ #include <linux/mfd/samsung/s2mps14.h>
+ #include <linux/mfd/samsung/s2mpu02.h>
+@@ -87,6 +88,46 @@ static const struct regmap_irq s2mpg11_irqs[] = {
+ 	REGMAP_IRQ_REG(S2MPG11_COMMON_IRQ_UNUSED, 0, GENMASK(7, 1)),
+ };
+ 
++static const struct regmap_irq s2mpg12_irqs[] = {
++	REGMAP_IRQ_REG(S2MPG12_IRQ_PWRONF, 0, S2MPG12_IRQ_PWRONF_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_PWRONR, 0, S2MPG12_IRQ_PWRONR_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_JIGONBF, 0, S2MPG12_IRQ_JIGONBF_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_JIGONBR, 0, S2MPG12_IRQ_JIGONBR_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_ACOKBF, 0, S2MPG12_IRQ_ACOKBF_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_ACOKBR, 0, S2MPG12_IRQ_ACOKBR_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_PWRON1S, 0, S2MPG12_IRQ_PWRON1S_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_MRB, 0, S2MPG12_IRQ_MRB_MASK),
++
++	REGMAP_IRQ_REG(S2MPG12_IRQ_RTC60S, 1, S2MPG12_IRQ_RTC60S_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_RTCA1, 1, S2MPG12_IRQ_RTCA1_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_RTCA0, 1, S2MPG12_IRQ_RTCA0_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_RTC1S, 1, S2MPG12_IRQ_RTC1S_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WTSR_COLDRST, 1, S2MPG12_IRQ_WTSR_COLDRST_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WTSR, 1, S2MPG12_IRQ_WTSR_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WRST, 1, S2MPG12_IRQ_WRST_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_SMPL, 1, S2MPG12_IRQ_SMPL_MASK),
++
++	REGMAP_IRQ_REG(S2MPG12_IRQ_120C, 2, S2MPG12_IRQ_INT120C_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_140C, 2, S2MPG12_IRQ_INT140C_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_TSD, 2, S2MPG12_IRQ_TSD_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_SCL_SOFTRST, 2, S2MPG12_IRQ_SCL_SOFTRST_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WLWP_ACC, 2, S2MPG12_IRQ_WLWP_ACC_MASK),
++
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B1M, 3, S2MPG12_IRQ_OCP_B1M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B2M, 3, S2MPG12_IRQ_OCP_B2M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B3M, 3, S2MPG12_IRQ_OCP_B3M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B4M, 3, S2MPG12_IRQ_OCP_B4M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B5M, 3, S2MPG12_IRQ_OCP_B5M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B6M, 3, S2MPG12_IRQ_OCP_B6M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B7M, 3, S2MPG12_IRQ_OCP_B7M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B8M, 3, S2MPG12_IRQ_OCP_B8M_MASK),
++
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B9M, 4, S2MPG12_IRQ_OCP_B9M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B10M, 4, S2MPG12_IRQ_OCP_B10M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_SMPL_TIMEOUT, 4, S2MPG12_IRQ_SMPL_TIMEOUT_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WTSR_TIMEOUT, 4, S2MPG12_IRQ_WTSR_TIMEOUT_MASK),
++};
++
+ static const struct regmap_irq s2mpg11_pmic_irqs[] = {
+ 	REGMAP_IRQ_REG(S2MPG11_IRQ_PWRONF, 0, S2MPG11_IRQ_PWRONF_MASK),
+ 	REGMAP_IRQ_REG(S2MPG11_IRQ_PWRONR, 0, S2MPG11_IRQ_PWRONR_MASK),
+@@ -325,6 +366,20 @@ static const struct regmap_irq_chip s2mpg10_irq_chip_pmic = {
+ 	.num_irqs = ARRAY_SIZE(s2mpg10_pmic_irqs),
+ };
+ 
++/*
++ * Unlike S2MPG10/11 there is no COMMON INT/INT_MASK level: the APM forwards
++ * the main PMIC in-band interrupt on its own parent line, so the PMIC INTx
++ * registers are the top level.
++ */
++static const struct regmap_irq_chip s2mpg12_irq_chip = {
++	.name = "s2mpg12",
++	.status_base = S2MPG12_PMIC_INT1,
++	.mask_base = S2MPG12_PMIC_INT1M,
++	.num_regs = 5,
++	.irqs = s2mpg12_irqs,
++	.num_irqs = ARRAY_SIZE(s2mpg12_irqs),
++};
++
+ static const struct regmap_irq_chip s2mpg11_irq_chip = {
+ 	.name = "s2mpg11",
+ 	.status_base = S2MPG11_COMMON_INT,
+@@ -494,6 +549,9 @@ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
+ 	case S2MPG10:
+ 	case S2MPG11:
+ 		return sec_irq_init_s2mpg1x(sec_pmic);
++	case S2MPG12:
++		sec_irq_chip = &s2mpg12_irq_chip;
++		break;
+ 	case S2MPS11X:
+ 		sec_irq_chip = &s2mps11_irq_chip;
+ 		break;
 diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
 index 73fad5709..62d2bf27b 100644
 --- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
@@ -2939,6 +3128,278 @@ index 000000000..9099fd358
 +}
 +device_initcall(gs201_fbprobe_register);
 \ No newline at end of file
+diff --git a/drivers/thermal/samsung/acpm-tmu.c b/drivers/thermal/samsung/acpm-tmu.c
+index b86dfa3c3..0d65a120f 100644
+--- a/drivers/thermal/samsung/acpm-tmu.c
++++ b/drivers/thermal/samsung/acpm-tmu.c
+@@ -36,8 +36,31 @@
+ #define GS101_CPUCL0_SENSOR_MASK (EXYNOS_TMU_SENSOR(1) |	\
+ 				  EXYNOS_TMU_SENSOR(2))
+ 
++/* gs201: TMU_TOP block (cpu clusters, ISP) */
++#define GS201_BIG_SENSOR_MASK	(EXYNOS_TMU_SENSOR(0) |	\
++				 EXYNOS_TMU_SENSOR(7) |	\
++				 EXYNOS_TMU_SENSOR(9) |	\
++				 EXYNOS_TMU_SENSOR(10) |	\
++				 EXYNOS_TMU_SENSOR(11))
++#define GS201_MID_SENSOR_MASK	(EXYNOS_TMU_SENSOR(4) |	\
++				 EXYNOS_TMU_SENSOR(6))
++#define GS201_LIT_SENSOR_MASK	(EXYNOS_TMU_SENSOR(1) |	\
++				 EXYNOS_TMU_SENSOR(3))
++#define GS201_ISP_SENSOR_MASK	(EXYNOS_TMU_SENSOR(13) |	\
++				 EXYNOS_TMU_SENSOR(14) |	\
++				 EXYNOS_TMU_SENSOR(15))
++/* gs201: TMU_SUB block (GPU, TPU, AUR) */
++#define GS201_G3D_SENSOR_MASK	(EXYNOS_TMU_SENSOR(0) |	\
++				 GENMASK(13, 8))
++#define GS201_TPU_SENSOR_MASK	GENMASK(5, 2)
++#define GS201_AUR_SENSOR_MASK	(EXYNOS_TMU_SENSOR(14) |	\
++				 EXYNOS_TMU_SENSOR(15))
++
+ #define GS101_REG_INTPEND(i)		((i) * 0x50 + 0xf8)
+ 
++/* register blocks (TMU_TOP, TMU_SUB) one ACPM TMU instance can cover */
++#define ACPM_TMU_MAX_BLOCKS		2
++
+ enum {
+ 	P0_INTPEND,
+ 	P1_INTPEND,
+@@ -61,6 +84,7 @@ enum {
+ struct acpm_tmu_sensor_group {
+ 	u16 mask;
+ 	u8 id;
++	u8 block;
+ };
+ 
+ struct acpm_tmu_sensor {
+@@ -72,13 +96,15 @@ struct acpm_tmu_sensor {
+ };
+ 
+ struct acpm_tmu_priv {
+-	struct regmap_field *regmap_fields[REG_INTPEND_COUNT];
++	struct regmap_field *regmap_fields[ACPM_TMU_MAX_BLOCKS][REG_INTPEND_COUNT];
+ 	struct acpm_handle *handle;
+ 	struct device *dev;
+-	struct clk *clk;
++	struct clk_bulk_data *clks;
++	int num_clks;
+ 	unsigned int mbox_chan_id;
+ 	unsigned int num_sensors;
+-	int irq;
++	unsigned int num_blocks;
++	int irqs[ACPM_TMU_MAX_BLOCKS];
+ 	struct acpm_tmu_sensor sensors[] __counted_by(num_sensors);
+ };
+ 
+@@ -86,15 +112,20 @@ struct acpm_tmu_driver_data {
+ 	const struct reg_field *reg_fields;
+ 	const struct acpm_tmu_sensor_group *sensor_groups;
+ 	unsigned int num_sensor_groups;
++	unsigned int num_blocks;
+ 	unsigned int mbox_chan_id;
+ };
+ 
+-#define ACPM_TMU_SENSOR_GROUP(_mask, _id)		\
++#define ACPM_TMU_SENSOR_GROUP_BLK(_mask, _id, _block)	\
+ 	{					\
+ 		.mask	= _mask,		\
+ 		.id	= _id,			\
++		.block	= _block,		\
+ 	}
+ 
++#define ACPM_TMU_SENSOR_GROUP(_mask, _id)		\
++	ACPM_TMU_SENSOR_GROUP_BLK(_mask, _id, 0)
++
+ static const struct acpm_tmu_sensor_group gs101_sensor_groups[] = {
+ 	ACPM_TMU_SENSOR_GROUP(GS101_CPUCL2_SENSOR_MASK, 0),
+ 	ACPM_TMU_SENSOR_GROUP(GS101_CPUCL1_SENSOR_MASK, 1),
+@@ -132,6 +163,29 @@ static const struct acpm_tmu_driver_data acpm_tmu_gs101 = {
+ 	.reg_fields = gs101_reg_fields,
+ 	.sensor_groups = gs101_sensor_groups,
+ 	.num_sensor_groups = ARRAY_SIZE(gs101_sensor_groups),
++	.num_blocks = 1,
++	.mbox_chan_id = 9,
++};
++
++/*
++ * Indexed by the ACPM thermal zone id, so the DT sensor specifier is the
++ * firmware id. Block 0 is TMU_TOP, block 1 is TMU_SUB.
++ */
++static const struct acpm_tmu_sensor_group gs201_sensor_groups[] = {
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_BIG_SENSOR_MASK, 0, 0),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_MID_SENSOR_MASK, 1, 0),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_LIT_SENSOR_MASK, 2, 0),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_G3D_SENSOR_MASK, 3, 1),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_ISP_SENSOR_MASK, 4, 0),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_TPU_SENSOR_MASK, 5, 1),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_AUR_SENSOR_MASK, 6, 1),
++};
++
++static const struct acpm_tmu_driver_data acpm_tmu_gs201 = {
++	.reg_fields = gs101_reg_fields,
++	.sensor_groups = gs201_sensor_groups,
++	.num_sensor_groups = ARRAY_SIZE(gs201_sensor_groups),
++	.num_blocks = 2,
+ 	.mbox_chan_id = 9,
+ };
+ 
+@@ -337,7 +391,8 @@ static int acpm_tmu_has_pending_irq(struct acpm_tmu_sensor *sensor,
+ 	guard(mutex)(&sensor->lock);
+ 
+ 	for_each_set_bit(i, &mask, EXYNOS_TMU_SENSORS_MAX_COUNT) {
+-		ret = regmap_field_read(priv->regmap_fields[i], &val);
++		ret = regmap_field_read(priv->regmap_fields[sensor->group->block][i],
++					&val);
+ 		if (ret)
+ 			return ret;
+ 
+@@ -396,21 +451,25 @@ static irqreturn_t acpm_tmu_thread_fn(int irq, void *id)
+ }
+ 
+ static const struct of_device_id acpm_tmu_match[] = {
+-	{ .compatible = "google,gs101-tmu-top" },
++	{ .compatible = "google,gs101-tmu-top", .data = &acpm_tmu_gs101 },
++	{ .compatible = "google,gs201-tmu", .data = &acpm_tmu_gs201 },
+ 	{ /* sentinel */ },
+ };
+ MODULE_DEVICE_TABLE(of, acpm_tmu_match);
+ 
+ static int acpm_tmu_probe(struct platform_device *pdev)
+ {
+-	const struct acpm_tmu_driver_data *data = &acpm_tmu_gs101;
++	const struct acpm_tmu_driver_data *data;
+ 	struct acpm_handle *acpm_handle;
+ 	struct device *dev = &pdev->dev;
+ 	struct acpm_tmu_priv *priv;
+-	struct regmap *regmap;
+-	void __iomem *base;
++	unsigned int b;
+ 	int i, ret;
+ 
++	data = of_device_get_match_data(dev);
++	if (!data)
++		return -ENODEV;
++
+ 	acpm_handle = devm_acpm_get_by_phandle(dev);
+ 	if (IS_ERR(acpm_handle))
+ 		return dev_err_probe(dev, PTR_ERR(acpm_handle),
+@@ -427,28 +486,45 @@ static int acpm_tmu_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, priv);
+ 
+-	base = devm_platform_ioremap_resource(pdev, 0);
+-	if (IS_ERR(base))
+-		return dev_err_probe(dev, PTR_ERR(base), "Failed to ioremap resource\n");
++	priv->num_blocks = data->num_blocks;
+ 
+-	regmap = devm_regmap_init_mmio(dev, base, &gs101_regmap_config);
+-	if (IS_ERR(regmap))
+-		return dev_err_probe(dev, PTR_ERR(regmap), "Failed to init regmap\n");
++	for (b = 0; b < priv->num_blocks; b++) {
++		struct regmap_config cfg = gs101_regmap_config;
++		struct regmap *regmap;
++		void __iomem *base;
+ 
+-	ret = devm_regmap_field_bulk_alloc(dev, regmap, priv->regmap_fields,
+-					   data->reg_fields, REG_INTPEND_COUNT);
+-	if (ret)
+-		return dev_err_probe(dev, ret,
+-				     "Unable to map syscon registers\n");
++		base = devm_platform_ioremap_resource(pdev, b);
++		if (IS_ERR(base))
++			return dev_err_probe(dev, PTR_ERR(base),
++					     "Failed to ioremap resource %u\n", b);
++
++		cfg.name = devm_kasprintf(dev, GFP_KERNEL, "block%u", b);
++		if (!cfg.name)
++			return -ENOMEM;
++
++		regmap = devm_regmap_init_mmio(dev, base, &cfg);
++		if (IS_ERR(regmap))
++			return dev_err_probe(dev, PTR_ERR(regmap),
++					     "Failed to init regmap %u\n", b);
++
++		ret = devm_regmap_field_bulk_alloc(dev, regmap,
++						   priv->regmap_fields[b],
++						   data->reg_fields,
++						   REG_INTPEND_COUNT);
++		if (ret)
++			return dev_err_probe(dev, ret,
++					     "Unable to map syscon registers\n");
+ 
+-	priv->clk = devm_clk_get(dev, NULL);
+-	if (IS_ERR(priv->clk))
+-		return dev_err_probe(dev, PTR_ERR(priv->clk),
+-				     "Failed to get the clock\n");
++		priv->irqs[b] = platform_get_irq(pdev, b);
++		if (priv->irqs[b] < 0)
++			return dev_err_probe(dev, priv->irqs[b],
++					     "Failed to get irq %u\n", b);
++	}
+ 
+-	priv->irq = platform_get_irq(pdev, 0);
+-	if (priv->irq < 0)
+-		return dev_err_probe(dev, priv->irq, "Failed to get irq\n");
++	priv->num_clks = devm_clk_bulk_get_all(dev, &priv->clks);
++	if (priv->num_clks < 0)
++		return dev_err_probe(dev, priv->num_clks,
++				     "Failed to get the clocks\n");
+ 
+ 	pm_runtime_set_autosuspend_delay(dev, 100);
+ 	pm_runtime_use_autosuspend(dev);
+@@ -504,12 +580,14 @@ static int acpm_tmu_probe(struct platform_device *pdev)
+ 			dev_warn(dev, "Failed to add hwmon sysfs!\n");
+ 	}
+ 
+-	ret = devm_request_threaded_irq(dev, priv->irq, NULL,
+-					acpm_tmu_thread_fn, IRQF_ONESHOT,
+-					dev_name(dev), priv);
+-	if (ret) {
+-		ret = dev_err_probe(dev, ret, "Failed to request irq\n");
+-		goto err_rollback;
++	for (b = 0; b < priv->num_blocks; b++) {
++		ret = devm_request_threaded_irq(dev, priv->irqs[b], NULL,
++						acpm_tmu_thread_fn, IRQF_ONESHOT,
++						dev_name(dev), priv);
++		if (ret) {
++			ret = dev_err_probe(dev, ret, "Failed to request irq\n");
++			goto err_rollback;
++		}
+ 	}
+ 
+ 	pm_runtime_put_autosuspend(dev);
+@@ -527,9 +605,11 @@ static int acpm_tmu_probe(struct platform_device *pdev)
+ static void acpm_tmu_remove(struct platform_device *pdev)
+ {
+ 	struct acpm_tmu_priv *priv = platform_get_drvdata(pdev);
++	unsigned int b;
+ 
+-	/* Stop IRQ first to prevent race with thread_fn */
+-	disable_irq(priv->irq);
++	/* Stop IRQs first to prevent race with thread_fn */
++	for (b = 0; b < priv->num_blocks; b++)
++		disable_irq(priv->irqs[b]);
+ 
+ 	/*
+ 	 * Disable autosuspend to force the subsequent pm_runtime_put_sync()
+@@ -616,7 +696,7 @@ static int acpm_tmu_runtime_suspend(struct device *dev)
+ {
+ 	struct acpm_tmu_priv *priv = dev_get_drvdata(dev);
+ 
+-	clk_disable_unprepare(priv->clk);
++	clk_bulk_disable_unprepare(priv->num_clks, priv->clks);
+ 
+ 	return 0;
+ }
+@@ -625,7 +705,7 @@ static int acpm_tmu_runtime_resume(struct device *dev)
+ {
+ 	struct acpm_tmu_priv *priv = dev_get_drvdata(dev);
+ 
+-	return clk_prepare_enable(priv->clk);
++	return clk_bulk_prepare_enable(priv->num_clks, priv->clks);
+ }
+ 
+ static const struct dev_pm_ops acpm_tmu_pm_ops = {
 diff --git a/drivers/ufs/host/ufs-exynos.c b/drivers/ufs/host/ufs-exynos.c
 index 265e01467..a3bf22969 100644
 --- a/drivers/ufs/host/ufs-exynos.c
@@ -3005,6 +3466,173 @@ index 265e01467..a3bf22969 100644
  	{ .compatible = "google,gs101-ufs",
  	  .data	      = &gs101_ufs_drvs },
  	{ .compatible = "samsung,exynos7-ufs",
+diff --git a/include/linux/mfd/samsung/core.h b/include/linux/mfd/samsung/core.h
+index e489ca0d5..dc4d28bdd 100644
+--- a/include/linux/mfd/samsung/core.h
++++ b/include/linux/mfd/samsung/core.h
+@@ -41,6 +41,7 @@ enum sec_device_type {
+ 	S2MPA01,
+ 	S2MPG10,
+ 	S2MPG11,
++	S2MPG12,
+ 	S2MPS11X,
+ 	S2MPS13X,
+ 	S2MPS14X,
+diff --git a/include/linux/mfd/samsung/irq.h b/include/linux/mfd/samsung/irq.h
+index 19d0f0e12..bed0ea252 100644
+--- a/include/linux/mfd/samsung/irq.h
++++ b/include/linux/mfd/samsung/irq.h
+@@ -271,6 +271,86 @@ enum s2mpg11_irq {
+ 	S2MPG11_IRQ_NR,
+ };
+ 
++enum s2mpg12_irq {
++	/* PMIC INT1 */
++	S2MPG12_IRQ_PWRONF,
++	S2MPG12_IRQ_PWRONR,
++	S2MPG12_IRQ_JIGONBF,
++	S2MPG12_IRQ_JIGONBR,
++	S2MPG12_IRQ_ACOKBF,
++	S2MPG12_IRQ_ACOKBR,
++	S2MPG12_IRQ_PWRON1S,
++	S2MPG12_IRQ_MRB,
++#define S2MPG12_IRQ_PWRONF_MASK		BIT(0)
++#define S2MPG12_IRQ_PWRONR_MASK		BIT(1)
++#define S2MPG12_IRQ_JIGONBF_MASK	BIT(2)
++#define S2MPG12_IRQ_JIGONBR_MASK	BIT(3)
++#define S2MPG12_IRQ_ACOKBF_MASK		BIT(4)
++#define S2MPG12_IRQ_ACOKBR_MASK		BIT(5)
++#define S2MPG12_IRQ_PWRON1S_MASK	BIT(6)
++#define S2MPG12_IRQ_MRB_MASK		BIT(7)
++
++	/* PMIC INT2 */
++	S2MPG12_IRQ_RTC60S,
++	S2MPG12_IRQ_RTCA1,
++	S2MPG12_IRQ_RTCA0,
++	S2MPG12_IRQ_RTC1S,
++	S2MPG12_IRQ_WTSR_COLDRST,
++	S2MPG12_IRQ_WTSR,
++	S2MPG12_IRQ_WRST,
++	S2MPG12_IRQ_SMPL,
++#define S2MPG12_IRQ_RTC60S_MASK		BIT(0)
++#define S2MPG12_IRQ_RTCA1_MASK		BIT(1)
++#define S2MPG12_IRQ_RTCA0_MASK		BIT(2)
++#define S2MPG12_IRQ_RTC1S_MASK		BIT(3)
++#define S2MPG12_IRQ_WTSR_COLDRST_MASK	BIT(4)
++#define S2MPG12_IRQ_WTSR_MASK		BIT(5)
++#define S2MPG12_IRQ_WRST_MASK		BIT(6)
++#define S2MPG12_IRQ_SMPL_MASK		BIT(7)
++
++	/* PMIC INT3 */
++	S2MPG12_IRQ_120C,
++	S2MPG12_IRQ_140C,
++	S2MPG12_IRQ_TSD,
++	S2MPG12_IRQ_SCL_SOFTRST,
++	S2MPG12_IRQ_WLWP_ACC,
++#define S2MPG12_IRQ_INT120C_MASK	BIT(0)
++#define S2MPG12_IRQ_INT140C_MASK	BIT(1)
++#define S2MPG12_IRQ_TSD_MASK		BIT(2)
++#define S2MPG12_IRQ_SCL_SOFTRST_MASK	BIT(3)
++#define S2MPG12_IRQ_WLWP_ACC_MASK	BIT(7)
++
++	/* PMIC INT4 */
++	S2MPG12_IRQ_OCP_B1M,
++	S2MPG12_IRQ_OCP_B2M,
++	S2MPG12_IRQ_OCP_B3M,
++	S2MPG12_IRQ_OCP_B4M,
++	S2MPG12_IRQ_OCP_B5M,
++	S2MPG12_IRQ_OCP_B6M,
++	S2MPG12_IRQ_OCP_B7M,
++	S2MPG12_IRQ_OCP_B8M,
++#define S2MPG12_IRQ_OCP_B1M_MASK	BIT(0)
++#define S2MPG12_IRQ_OCP_B2M_MASK	BIT(1)
++#define S2MPG12_IRQ_OCP_B3M_MASK	BIT(2)
++#define S2MPG12_IRQ_OCP_B4M_MASK	BIT(3)
++#define S2MPG12_IRQ_OCP_B5M_MASK	BIT(4)
++#define S2MPG12_IRQ_OCP_B6M_MASK	BIT(5)
++#define S2MPG12_IRQ_OCP_B7M_MASK	BIT(6)
++#define S2MPG12_IRQ_OCP_B8M_MASK	BIT(7)
++
++	/* PMIC INT5 */
++	S2MPG12_IRQ_OCP_B9M,
++	S2MPG12_IRQ_OCP_B10M,
++	S2MPG12_IRQ_SMPL_TIMEOUT,
++	S2MPG12_IRQ_WTSR_TIMEOUT,
++#define S2MPG12_IRQ_OCP_B9M_MASK	BIT(0)
++#define S2MPG12_IRQ_OCP_B10M_MASK	BIT(1)
++#define S2MPG12_IRQ_SMPL_TIMEOUT_MASK	BIT(5)
++#define S2MPG12_IRQ_WTSR_TIMEOUT_MASK	BIT(6)
++
++	S2MPG12_IRQ_NR,
++};
++
+ enum s2mps11_irq {
+ 	S2MPS11_IRQ_PWRONF,
+ 	S2MPS11_IRQ_PWRONR,
+diff --git a/include/linux/mfd/samsung/s2mpg12.h b/include/linux/mfd/samsung/s2mpg12.h
+new file mode 100644
+index 000000000..ed67df494
+--- /dev/null
++++ b/include/linux/mfd/samsung/s2mpg12.h
+@@ -0,0 +1,58 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Samsung S2MPG12 PMIC (main PMIC of Google gs201 / Tensor G2)
++ *
++ * Register map from the Google gs201 downstream kernel (s2mpg12-register.h).
++ */
++
++#ifndef __LINUX_MFD_S2MPG12_H
++#define __LINUX_MFD_S2MPG12_H
++
++#include <linux/bits.h>
++
++/* Common registers (ACPM access type 0x00) */
++enum s2mpg12_common_reg {
++	S2MPG12_COMMON_VGPIO0,
++	S2MPG12_COMMON_VGPIO1,
++	S2MPG12_COMMON_VGPIO2,
++	S2MPG12_COMMON_VGPIO3,
++	S2MPG12_COMMON_I3C_DAA,
++	S2MPG12_COMMON_IBI0,
++	S2MPG12_COMMON_IBI1,
++	S2MPG12_COMMON_IBI2,
++	S2MPG12_COMMON_IBI3,
++	S2MPG12_COMMON_CHIPID = 0x0b,
++	S2MPG12_COMMON_I3C_CFG1,
++	S2MPG12_COMMON_I3C_CFG2,
++	S2MPG12_COMMON_I3C_STA,
++	S2MPG12_COMMON_IBIM1,
++	S2MPG12_COMMON_IBIM2,
++};
++
++/* PMIC registers (ACPM access type 0x01) */
++enum s2mpg12_pmic_reg {
++	S2MPG12_PMIC_INT1,
++	S2MPG12_PMIC_INT2,
++	S2MPG12_PMIC_INT3,
++	S2MPG12_PMIC_INT4,
++	S2MPG12_PMIC_INT5,
++	S2MPG12_PMIC_INT1M,
++	S2MPG12_PMIC_INT2M,
++	S2MPG12_PMIC_INT3M,
++	S2MPG12_PMIC_INT4M,
++	S2MPG12_PMIC_INT5M,
++	S2MPG12_PMIC_STATUS1,
++	S2MPG12_PMIC_STATUS2,
++	S2MPG12_PMIC_PWRONSRC,
++	S2MPG12_PMIC_OFFSRC1,
++	S2MPG12_PMIC_OFFSRC2,
++	S2MPG12_PMIC_BUCHG,
++	S2MPG12_PMIC_RTCBUF,
++	S2MPG12_PMIC_CTRL1,
++	/* ... BUCKxM / LDOxM control, DVS, off sequence ... */
++	S2MPG12_PMIC_FAULTOUT_CTRL = 0xea,
++	S2MPG12_PMIC_INT_REG_SEL,
++	S2MPG12_PMIC_SW_RESET,
++};
++
++#endif /* __LINUX_MFD_S2MPG12_H */
 diff --git a/init/main.c b/init/main.c
 index f14780345..029b8dfe3 100644
 --- a/init/main.c
