@@ -1,0 +1,132 @@
+#!/bin/bash
+# lx: one entry point for the lynx mainline workflow.
+#
+#   lx build                 build kernel + boot image (log: ~/build.log)
+#   lx boot                  phone -> fastboot (serial, else adb) -> fastboot boot, wait for NCM
+#   lx up                    build + boot
+#   lx sh 'cmd' [secs]       run a command on the phone's serial shell, print output
+#   lx patch                 regenerate dev/patches/0001-dev-boot-instrumentation.patch
+#   lx grep [-m|-d|-r] PAT [path-glob]
+#                            grep mainline (-m), downstream (-d), repo (-r) or all (default)
+#   lx where                 print the workspace layout
+#
+# Workspace (see docs/workspace.md): ~/lynx-ws/{mainline,repo,ds-gs,ds-gs201,ds-lynx,out}
+set -u
+WS="${LX_WS:-$HOME/lynx-ws}"
+KSRC="$WS/mainline"
+REPO="$WS/repo"
+OUT="$WS/out"
+TTY="${LX_TTY:-/dev/ttyACM0}"
+PHONE_IP="${LX_IP:-10.15.19.2}"
+PING=/usr/bin/ping   # /usr/local/bin/ping is a broken firejail wrapper on this host
+
+die() { echo "lx: $*" >&2; exit 1; }
+
+phone_sh() {	# phone_sh CMD SECS
+	python3 - "$TTY" "$1" "${2:-3}" <<'PY'
+import os, sys, termios, time, select
+tty, cmd, secs = sys.argv[1], sys.argv[2], float(sys.argv[3])
+fd = os.open(tty, os.O_RDWR | os.O_NOCTTY)
+a = termios.tcgetattr(fd)
+a[3] &= ~(termios.ECHO | termios.ICANON)
+termios.tcsetattr(fd, termios.TCSANOW, a)
+os.write(fd, b"\n")                     # flush a half-typed line
+time.sleep(0.3)
+while select.select([fd], [], [], 0.1)[0]:
+    os.read(fd, 4096)
+os.write(fd, (cmd + "\n").encode())
+end, out = time.time() + secs, b""
+while time.time() < end:
+    if select.select([fd], [], [], 0.3)[0]:
+        try:
+            out += os.read(fd, 4096)
+        except OSError:
+            break
+lines = out.decode(errors="replace").replace("\r", "").split("\n")
+# drop the echoed command and prompt noise
+keep = [l for l in lines if l.strip() and not l.startswith("lynx:") and "\x1b[6n" not in l]
+if keep and cmd.startswith(keep[0][:20]):
+    keep = keep[1:]
+print("\n".join(keep))
+PY
+}
+
+wait_net() {	# wait_net SECS
+	local i
+	for i in $(seq "${1:-90}"); do
+		$PING -c1 -W1 "$PHONE_IP" >/dev/null 2>&1 && { echo "phone up after ${i}s"; return 0; }
+		sleep 1
+	done
+	echo "phone not reachable after ${1:-90}s"; return 1
+}
+
+cmd_build() {
+	export PATH="$HOME/.local/bin:$PATH"
+	cd "$REPO" || die "no repo"
+	EARLYCON="" HDR=4 EXTRA_CMDLINE="" KSRC="$KSRC" OUT="$OUT" \
+	DTB="$OUT/arch/arm64/boot/dts/exynos/google/gs201-lynx.dtb" \
+		scripts/build-kernel.sh > ~/build.log 2>&1
+	local rc=$?
+	grep -n "error\|warning:\|not applied" ~/build.log | grep -v Wvisibility | head -20
+	echo "build rc=$rc (#$(cat "$OUT/.version" 2>/dev/null))"
+	return $rc
+}
+
+cmd_boot() {
+	local i
+	if [ -e "$TTY" ]; then
+		phone_sh "/lynx/rebootto bootloader" 2 >/dev/null
+	elif adb devices | grep -q "device$"; then
+		adb reboot bootloader
+	fi
+	for i in $(seq 60); do
+		fastboot devices | grep -q . && break
+		adb devices | grep -q "device$" && adb reboot bootloader
+		sleep 2
+	done
+	fastboot devices | grep -q . || die "no fastboot device"
+	fastboot boot "$OUT/boot-lynx.img" || die "fastboot boot failed"
+	wait_net 90
+}
+
+cmd_patch() {
+	cd "$KSRC" || die "no mainline tree"
+	git diff -- . ':!drivers/clk/samsung/clk-gs201.c' \
+		':!include/dt-bindings/clock/google,gs201.h' \
+		':!include/dt-bindings/clock/google,gs201-acpm.h' \
+		> "$REPO/dev/patches/0001-dev-boot-instrumentation.patch"
+	echo "patch: $(grep -c '^diff --git' "$REPO/dev/patches/0001-dev-boot-instrumentation.patch") files"
+	echo "untracked new files need 'git add -N' first:"
+	git status --short | grep '^??' || echo "  (none)"
+}
+
+cmd_grep() {
+	local where="all"
+	case "${1:-}" in -m) where=m; shift;; -d) where=d; shift;; -r) where=r; shift;; esac
+	local pat="${1:?pattern}" glob="${2:-}"
+	local dirs=()
+	case $where in
+	m) dirs=("$KSRC");;
+	d) dirs=("$WS/ds-gs" "$WS/ds-gs201" "$WS/ds-lynx");;
+	r) dirs=("$REPO");;
+	all) dirs=("$KSRC" "$WS/ds-gs" "$WS/ds-gs201" "$WS/ds-lynx" "$REPO");;
+	esac
+	for d in "${dirs[@]}"; do
+		if git -C "$d" rev-parse --git-dir >/dev/null 2>&1; then
+			git -C "$d" grep -n -I -e "$pat" -- ${glob:+"$glob"} 2>/dev/null
+		else
+			(cd "$d" && grep -rnI -e "$pat" . ${glob:+--include="$glob"} 2>/dev/null)
+		fi | sed "s|^|$(basename "$d"):|" | head -40
+	done
+}
+
+case "${1:-}" in
+build) cmd_build ;;
+boot) cmd_boot ;;
+up) cmd_build && cmd_boot ;;
+sh) shift; phone_sh "${1:?command}" "${2:-3}" ;;
+patch) cmd_patch ;;
+grep) shift; cmd_grep "$@" ;;
+where) ls -l "$WS" ;;
+*) sed -n '2,15p' "$0"; exit 1 ;;
+esac

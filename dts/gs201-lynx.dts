@@ -395,11 +395,11 @@
 	status = "okay";
 };
 
-/* DEV stage 2c: S2MPG12 main PMIC via ACPM ch 2, probe-only (reads CHIPID) */
 &acpm_ipc {
-	pmic {
+	/* main PMIC; its interrupt reaches the AP through the APM (VGPIO2AP line 0) */
+	pmic-1 {
 		compatible = "samsung,s2mpg12-pmic";
-		/* PMIC -> I3C IBI -> APM -> VGPIO2AP line 0 */
 		interrupts-extended = <&vgpio2ap 0 IRQ_TYPE_LEVEL_HIGH>;
+		wakeup-source;
 	};
 };
