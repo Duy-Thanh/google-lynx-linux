@@ -3,7 +3,7 @@
 # 1. collect info into the kernel log
 # 2. bring up a USB ACM gadget with a shell on ttyGS0
 # 3. if the host enumerates it: keep running (shell over USB)
-#    otherwise: dump info and panic (sysrq-c) so the log survives as LAST KMSG
+#    otherwise: dump info and reboot to fastboot; the log survives in ramoops
 B=/lynx/busybox
 $B mkdir -p /proc /sys /dev /lynx/bin
 $B mount -t proc proc /proc
@@ -65,6 +65,14 @@ else
 	log "no UDC"
 fi
 
+# A panic would be followed by normal boots of slot b, which hang at the logo.
+giveup() {
+	sync; sleep 1
+	/lynx/rebootto bootloader
+	sleep 10
+	echo c > /proc/sysrq-trigger
+}
+
 # wait for the host (up to ~90 s)
 i=0
 while [ $i -lt 90 ]; do
@@ -76,6 +84,13 @@ while [ $i -lt 90 ]; do
 		log "no host after ${i}s: udc=$st role=$(cat /sys/class/usb_role/*/role 2>/dev/null)"
 		dump "deferred probe after ${i}s" "cat /sys/kernel/debug/devices_deferred"
 		dump "tcpm log after ${i}s" "tail -n 12 /sys/kernel/debug/usb/tcpm-0-0025/log"
+	fi
+	# the host sometimes gives up on the first enumeration: re-plug by software
+	if [ $i -gt 0 ] && [ $((i % 15)) = 0 ]; then
+		log "no host after ${i}s, reconnecting the gadget"
+		echo disconnect > /sys/class/udc/$UDC/soft_connect
+		sleep 1
+		echo connect > /sys/class/udc/$UDC/soft_connect
 	fi
 	sleep 1; i=$((i + 1))
 done
@@ -163,8 +178,8 @@ if [ "$st" = configured ]; then
 		if [ $down -ge 600 ]; then
 			dump "link down 600s: DWC3 GCTL GUSB2PHYCFG DCTL DSTS GSTS" "/lynx/rd32 0x1121c110 0x1121c200 0x1121c704 0x1121c70c 0x1121c118"
 			dump "link down 600s: PHY +04 +20 +50 +54 +58" "/lynx/rd32 0x11200004 0x11200020 0x11200050 0x11200054 0x11200058"
-			log "USB link lost, triggering panic for ramoops capture"
-			sleep 1; echo c > /proc/sysrq-trigger
+			log "USB link lost, rebooting to fastboot (this log stays in ramoops)"
+			giveup
 		fi
 		sleep 1
 	  done ) &
@@ -180,6 +195,5 @@ fi
 
 dump "usb debug: DWC3 GSNPSID DCTL DSTS GSTS" "/lynx/rd32 0x1121c120 0x1121c704 0x1121c70c 0x1121c118"
 dump "deferred probe (end)" "cat /sys/kernel/debug/devices_deferred"
-log "USB not configured, triggering panic for ramoops capture"
-sleep 1
-echo c > /proc/sysrq-trigger
+log "USB not configured, rebooting to fastboot (this log stays in ramoops)"
+giveup

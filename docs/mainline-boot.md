@@ -80,6 +80,47 @@ grep -a -nE 'Reboot mode|Reboot reason|RST_STAT' lastkmsg.txt
 grep -a -c 'Linux version' lastkmsg.txt
 ```
 
+## 7. Booting our DTB through ABL (B1)
+
+What ABL does, measured 2026-12-28 from the DT it hands to Linux (debugfs `abl_fdt`):
+
+- SoC DTB from `vendor_kernel_boot` (the one without `soc_id`), then the `dtbo` overlay whose
+  board_id/board_rev match: 0x30506 / 0x10000 (MP 1.0). Result at 0xb4000000.
+- `/chosen/bootargs` of the DTB comes first, then vendor_boot's cmdline and ABL's own arguments.
+- ABL adds the `memory@...` nodes, the `pkvm_guest_firmware`, `sec_dram` and `sec_pt` carve-outs,
+  initrd, `/chosen/plat` and `/chosen/config`.
+- `/chosen/config` holds IMEIs, MAC addresses and serials: never commit an `abl_fdt` dump.
+- A header v2 image (DTB inside, unsigned) with `fastboot boot` came back to fastboot; the
+  reason is unknown, not pursued.
+
+`lx dtbimg` packs `vendor_kernel_boot-lynx.img` and `dtbo-lynx.img` (offline). Test on slot b:
+bl1, pbl, bl2, abl, bl31, tzsw, gsa, ldfw and dpm are byte-identical in both slots, and slot a stays as is.
+Originals of slot b: `~/lynx-ws/firmware/slot-backup-20261228/`.
+
+Result (2026-12-28):
+
+- #146 on slot b: ABL accepted the images (`SOC DTB: index:0`, `DTBO match: id 0x30506`, `Starting
+  Linux kernel`), then the boot hung until the APC watchdog. Reproduced on slot a without flashing by
+  putting everything ABL adds into the built-in DTB (#147 hangs).
+- Cause: `earlycon=exynos4210,0x10A00000`, which comes from the stock vendor_boot cmdline. Removing only
+  that argument boots (#148); keeping it with CONFIG_SERIAL_SAMSUNG_CONSOLE off boots too (#149).
+  Why: without `mmio32` the mainline driver uses byte accesses, which this UART does not take (gs101 is
+  32-bit only too). It never hit us with the stock DT because that DTB's own bootargs start with
+  `earlycon=exynos4210,mmio32,...` and a second earlycon is ignored. Proven by #151: stock argument kept,
+  `earlycon=gs101,mmio32,0x10a00000` put in front, console option on: boots. All UART clocks were on.
+- A bare `earlycon` in front does NOT help (#153, #156 hang): with CONFIG_ACPI_SPCR_TABLE it is deferred
+  until after the other early parameters.
+- UART node (CMU_PERIC0 read-only, usi_uart, serial_0): ttySAC0 is a working console (#152, #154).
+  Full ABL cmdline + node + explicit mmio32 earlycon: OK on slot a (#158, emulated) and slot b (#159).
+- #160: built-in DTB removed, `lx boot` only works with slot b active. The DT Linux got is in /sys/firmware/fdt.
+- #150 on slot b boots with the DTB from ABL: 4 memory nodes, sec_dram/sec_pt/pkvm carve-outs, initrd.
+- If slot b fails, the phone falls into slot b's Android kernel with our DTB, which hangs too; after its
+  retries are used up ABL returns to slot a by itself. ABL's log of those boots is in
+  `/sys/fs/pstore/console-ramoops-0` on the next Linux boot.
+
+Restore slot b: `fastboot flash vendor_kernel_boot_b` / `dtbo_b` from the backup folder.
+Back to Android: `fastboot set_active a && fastboot reboot`.
+
 ## Results
 | Date | Image | Screen | oem dmesg reset reason | LAST KMSG | Notes |
 |------|-------|--------|------------------------|-----------|-------|

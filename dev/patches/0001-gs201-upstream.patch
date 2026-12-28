@@ -1,0 +1,3904 @@
+diff --git a/Documentation/devicetree/bindings/arm/google.yaml b/Documentation/devicetree/bindings/arm/google.yaml
+index b5977e20f..59e77343e 100644
+--- a/Documentation/devicetree/bindings/arm/google.yaml
++++ b/Documentation/devicetree/bindings/arm/google.yaml
+@@ -14,8 +14,9 @@ description: |
+   devices.
+ 
+   Currently upstream this is devices using gs101 SoC which is found in Pixel
+-  6, Pixel 6 Pro and Pixel 6a and Laguna SoC canonically referred to as lga
+-  found in Pixel 10, Pixel 10 Pro and Pixel 10 Pro XL.
++  6, Pixel 6 Pro and Pixel 6a, gs201 SoC found in Pixel 7a, and Laguna SoC
++  canonically referred to as lga found in Pixel 10, Pixel 10 Pro and Pixel 10
++  Pro XL.
+ 
+ properties:
+   $nodename:
+@@ -30,6 +31,13 @@ properties:
+               - google,gs101-raven
+           - const: google,gs101
+ 
++      # Google Tensor G2 AKA gs201 boards
++      - description: Google Pixel 7a (Lynx)
++        items:
++          - enum:
++              - google,gs201-lynx
++          - const: google,gs201
++
+       # Google Tensor G5 AKA lga (laguna) SoC and boards
+       - description:
+           Google Pixel 10, 10 Pro, 10 Pro XL (Frankel, Blazer,
+@@ -53,7 +61,9 @@ allOf:
+       properties:
+         compatible:
+           contains:
+-            const: google,gs101
++            enum:
++              - google,gs101
++              - google,gs201
+     then:
+       required:
+         - ect
+diff --git a/Documentation/devicetree/bindings/clock/google,gs201-clock.yaml b/Documentation/devicetree/bindings/clock/google,gs201-clock.yaml
+new file mode 100644
+index 000000000..abd97619c
+--- /dev/null
++++ b/Documentation/devicetree/bindings/clock/google,gs201-clock.yaml
+@@ -0,0 +1,249 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/clock/google,gs201-clock.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Google GS201 (Tensor G2) SoC clock controller
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description: |
++  The Google GS201 clock controller is comprised of several CMU units,
++  generating clocks for different domains. Those CMU units are modeled as
++  separate device tree nodes, and might depend on each other. The root clock in
++  that clock tree is OSCCLK (24.576 MHz). That external clock must be defined as
++  a fixed-rate clock in dts.
++
++  CMU_TOP is a top-level CMU, where all base clocks are prepared using PLLs and
++  dividers; most other leaf clocks (other CMUs) are derived from CMU_TOP. CMU_APM
++  is instead fed by the always-on PLL of the ALIVE block, which is owned by the
++  APM firmware.
++
++  Each clock is assigned an identifier and client nodes can use this identifier
++  to specify the clock which they consume. All clocks available for usage in
++  clock consumer nodes are defined as preprocessor macros in the
++  'dt-bindings/clock/google,gs201.h' header.
++
++properties:
++  compatible:
++    enum:
++      - google,gs201-cmu-top
++      - google,gs201-cmu-apm
++      - google,gs201-cmu-disp
++      - google,gs201-cmu-dpu
++      - google,gs201-cmu-hsi0
++      - google,gs201-cmu-hsi2
++      - google,gs201-cmu-misc
++      - google,gs201-cmu-peric0
++      - google,gs201-cmu-peric1
++
++  clocks:
++    minItems: 1
++    maxItems: 5
++
++  clock-names:
++    minItems: 1
++    maxItems: 5
++
++  "#clock-cells":
++    const: 1
++
++  reg:
++    maxItems: 1
++
++  samsung,sysreg:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description:
++      Phandle to system registers interface.
++
++required:
++  - compatible
++  - "#clock-cells"
++  - clocks
++  - clock-names
++  - reg
++
++allOf:
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-cmu-top
++    then:
++      properties:
++        samsung,sysreg: false
++    else:
++      required:
++        - samsung,sysreg
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-cmu-top
++
++    then:
++      properties:
++        clocks:
++          items:
++            - description: External reference clock (24.576 MHz)
++
++        clock-names:
++          items:
++            - const: oscclk
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-cmu-apm
++
++    then:
++      properties:
++        clocks:
++          items:
++            - description: External reference clock (24.576 MHz)
++            - description: ALIVE PLL output divided by 2
++            - description: ALIVE PLL output divided by 4
++            - description: ALIVE PLL output divided by 8
++            - description: ALIVE PLL output divided by 16
++
++        clock-names:
++          items:
++            - const: oscclk
++            - const: alv_div2
++            - const: alv_div4
++            - const: alv_div8
++            - const: alv_div16
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            enum:
++              - google,gs201-cmu-disp
++              - google,gs201-cmu-dpu
++
++    then:
++      properties:
++        clocks:
++          items:
++            - description: External reference clock (24.576 MHz)
++            - description: Display (DISP or DPU) bus clock (from CMU_TOP)
++
++        clock-names:
++          items:
++            - const: oscclk
++            - const: bus
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-cmu-hsi0
++
++    then:
++      properties:
++        clocks:
++          items:
++            - description: External reference clock (24.576 MHz)
++            - description: HSI0 bus clock (from CMU_TOP)
++            - description: DPGTC (from CMU_TOP)
++            - description: USB DRD controller clock (from CMU_TOP)
++            - description: USB Display Port debug clock (from CMU_TOP)
++
++        clock-names:
++          items:
++            - const: oscclk
++            - const: bus
++            - const: dpgtc
++            - const: usb31drd
++            - const: usbdpdbg
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-cmu-hsi2
++
++    then:
++      properties:
++        clocks:
++          items:
++            - description: External reference clock (24.576 MHz)
++            - description: High Speed Interface bus clock (from CMU_TOP)
++            - description: High Speed Interface pcie clock (from CMU_TOP)
++            - description: High Speed Interface ufs clock (from CMU_TOP)
++            - description: High Speed Interface mmc clock (from CMU_TOP)
++
++        clock-names:
++          items:
++            - const: oscclk
++            - const: bus
++            - const: pcie
++            - const: ufs
++            - const: mmc
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-cmu-misc
++
++    then:
++      properties:
++        clocks:
++          items:
++            - description: External reference clock (24.576 MHz)
++            - description: Misc bus clock (from CMU_TOP)
++            - description: Misc sss clock (from CMU_TOP)
++
++        clock-names:
++          items:
++            - const: oscclk
++            - const: bus
++            - const: sss
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            enum:
++              - google,gs201-cmu-peric0
++              - google,gs201-cmu-peric1
++
++    then:
++      properties:
++        clocks:
++          items:
++            - description: External reference clock (24.576 MHz)
++            - description: Connectivity Peripheral 0/1 bus clock (from CMU_TOP)
++            - description: Connectivity Peripheral 0/1 IP clock (from CMU_TOP)
++
++        clock-names:
++          items:
++            - const: oscclk
++            - const: bus
++            - const: ip
++
++additionalProperties: false
++
++examples:
++  # Clock controller node for CMU_MISC
++  - |
++    #include <dt-bindings/clock/google,gs201.h>
++
++    cmu_misc: clock-controller@10010000 {
++        compatible = "google,gs201-cmu-misc";
++        reg = <0x10010000 0x10000>;
++        #clock-cells = <1>;
++        clocks = <&ext_24_5m>,
++                 <&cmu_top CLK_CLKCMU_MISC_NOC>,
++                 <&cmu_top CLK_CLKCMU_MISC_SSS>;
++        clock-names = "oscclk", "bus", "sss";
++        samsung,sysreg = <&sysreg_misc>;
++    };
++
++...
+diff --git a/Documentation/devicetree/bindings/display/panel/samsung,s6e3fc5.yaml b/Documentation/devicetree/bindings/display/panel/samsung,s6e3fc5.yaml
+new file mode 100644
+index 000000000..ef2f8b43f
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/panel/samsung,s6e3fc5.yaml
+@@ -0,0 +1,58 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/panel/samsung,s6e3fc5.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Samsung S6E3FC5 AMOLED panel
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description:
++  1080x2400 command mode MIPI DSI panel with the Samsung S6E3FC5 controller, found
++  in the Google Pixel 7a.
++
++allOf:
++  - $ref: panel-common.yaml#
++
++properties:
++  compatible:
++    const: samsung,s6e3fc5
++
++  reg:
++    maxItems: 1
++
++  reset-gpios: true
++
++  vci-supply:
++    description: 3.0 V analog supply
++
++  vddi-supply:
++    description: 1.8 V I/O supply
++
++required:
++  - compatible
++  - reg
++  - reset-gpios
++  - vci-supply
++  - vddi-supply
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    dsi {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        panel@0 {
++            compatible = "samsung,s6e3fc5";
++            reg = <0>;
++            reset-gpios = <&gpa7 1 GPIO_ACTIVE_LOW>;
++            vci-supply = <&s2mpg12_ldo27m>;
++            vddi-supply = <&s2mpg13_bucka>;
++        };
++    };
+diff --git a/Documentation/devicetree/bindings/display/samsung/google,gs201-decon.yaml b/Documentation/devicetree/bindings/display/samsung/google,gs201-decon.yaml
+new file mode 100644
+index 000000000..f0b446802
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/samsung/google,gs201-decon.yaml
+@@ -0,0 +1,100 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/samsung/google,gs201-decon.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Google gs201 Display and Enhancement Controller (DECON)
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description:
++  DECON blends the layers read by the display pre-processors (DPP), compresses
++  the result (DSC) and sends it to a MIPI DSI host.
++properties:
++  compatible:
++    const: google,gs201-decon
++
++  reg:
++    items:
++      - description: Main registers
++      - description: Window registers, shared by all controllers
++      - description: Compression and output interface registers, shared by all
++          controllers
++      - description: Window control registers of this controller
++
++  reg-names:
++    items:
++      - const: main
++      - const: win
++      - const: sub
++      - const: wincon
++
++  interrupts:
++    items:
++      - description: Start of a frame
++      - description: End of a frame
++      - description: Errors (resource conflict, frame timeout)
++
++  interrupt-names:
++    items:
++      - const: frame-start
++      - const: frame-done
++      - const: extra
++
++  clocks:
++    items:
++      - description: Controller clock
++      - description: Register interface clock
++
++  clock-names:
++    items:
++      - const: decon
++      - const: apb
++
++  google,dpps:
++    $ref: /schemas/types.yaml#/definitions/phandle-array
++    description: Display pre-processors this controller can use.
++    minItems: 1
++    maxItems: 6
++    items:
++      maxItems: 1
++
++  port:
++    $ref: /schemas/graph.yaml#/properties/port
++    description: Output to a MIPI DSI host.
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - interrupts
++  - interrupt-names
++  - clocks
++  - clock-names
++  - google,dpps
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/google,gs201.h>
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    display-controller@1c240000 {
++        compatible = "google,gs201-decon";
++        reg = <0x1c240000 0x1000>,
++              <0x1c250000 0x6000>,
++              <0x1c260000 0x10000>,
++              <0x1c270000 0x6000>;
++        reg-names = "main", "win", "sub", "wincon";
++        interrupts = <GIC_SPI 241 IRQ_TYPE_LEVEL_HIGH 0>,
++                     <GIC_SPI 240 IRQ_TYPE_LEVEL_HIGH 0>,
++                     <GIC_SPI 239 IRQ_TYPE_LEVEL_HIGH 0>;
++        interrupt-names = "frame-start", "frame-done", "extra";
++        clocks = <&cmu_disp CLK_GOUT_BLK_DISP_UID_DPUB_IPCLKPORT_ACLK_DECON>,
++                 <&cmu_disp CLK_GOUT_BLK_DISP_UID_AD_APB_DECON_MAIN_IPCLKPORT_PCLKM>;
++        clock-names = "decon", "apb";
++        google,dpps = <&dpp0>;
++    };
+diff --git a/Documentation/devicetree/bindings/display/samsung/google,gs201-dpp.yaml b/Documentation/devicetree/bindings/display/samsung/google,gs201-dpp.yaml
+new file mode 100644
+index 000000000..f0deaddbc
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/samsung/google,gs201-dpp.yaml
+@@ -0,0 +1,82 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/samsung/google,gs201-dpp.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Google gs201 Display Pre-Processor (DPP)
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description:
++  Each DPP reads one layer from memory, optionally converts its colour space,
++  and feeds it to a window of the display controller (DECON).
++properties:
++  compatible:
++    const: google,gs201-dpp
++
++  reg:
++    items:
++      - description: Read DMA registers
++      - description: Pixel processing registers
++      - description: HDR registers
++
++  reg-names:
++    items:
++      - const: dma
++      - const: dpp
++      - const: hdr
++
++  interrupts:
++    items:
++      - description: Read DMA (frame done and errors)
++      - description: Pixel processing
++
++  interrupt-names:
++    items:
++      - const: dma
++      - const: dpp
++
++  clocks:
++    items:
++      - description: Read DMA clock
++      - description: Pixel processing clock
++      - description: Register interface clock
++
++  clock-names:
++    items:
++      - const: dma
++      - const: dpp
++      - const: apb
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - interrupts
++  - interrupt-names
++  - clocks
++  - clock-names
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/google,gs201.h>
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    display-pre-processor@1c0b0000 {
++        compatible = "google,gs201-dpp";
++        reg = <0x1c0b0000 0x1000>,
++              <0x1c0d0000 0x1000>,
++              <0x1c0e0000 0x1000>;
++        reg-names = "dma", "dpp", "hdr";
++        interrupts = <GIC_SPI 262 IRQ_TYPE_LEVEL_HIGH 0>,
++                     <GIC_SPI 271 IRQ_TYPE_LEVEL_HIGH 0>;
++        interrupt-names = "dma", "dpp";
++        clocks = <&cmu_dpu CLK_GOUT_BLK_DPU_UID_DPUF_IPCLKPORT_ACLK_DMA>,
++                 <&cmu_dpu CLK_GOUT_BLK_DPU_UID_DPUF_IPCLKPORT_ACLK_DPP>,
++                 <&cmu_dpu CLK_GOUT_BLK_DPU_UID_AD_APB_DPU_DMA_IPCLKPORT_PCLKM>;
++        clock-names = "dma", "dpp", "apb";
++    };
+diff --git a/Documentation/devicetree/bindings/display/samsung/google,gs201-dsim.yaml b/Documentation/devicetree/bindings/display/samsung/google,gs201-dsim.yaml
+new file mode 100644
+index 000000000..efad4802f
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/samsung/google,gs201-dsim.yaml
+@@ -0,0 +1,67 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/samsung/google,gs201-dsim.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Google gs201 MIPI DSI host (DSIM)
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description:
++  MIPI DSI host that receives a compressed or uncompressed stream from the display
++  controller (DECON) and sends it, and commands, to a panel.
++
++allOf:
++  - $ref: /schemas/display/dsi-controller.yaml#
++
++properties:
++  compatible:
++    const: google,gs201-dsim
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++
++  phys:
++    maxItems: 1
++
++  phy-names:
++    const: dphy
++
++  port:
++    $ref: /schemas/graph.yaml#/properties/port
++    description: Input from the display controller.
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - phys
++  - phy-names
++  - port
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    dsi@1c2c0000 {
++        compatible = "google,gs201-dsim";
++        reg = <0x1c2c0000 0x300>;
++        interrupts = <GIC_SPI 250 IRQ_TYPE_LEVEL_HIGH 0>;
++        #address-cells = <1>;
++        #size-cells = <0>;
++        phys = <&mipi_dphy0>;
++        phy-names = "dphy";
++
++        port {
++            endpoint {
++                remote-endpoint = <&decon0_out>;
++            };
++        };
++    };
+diff --git a/Documentation/devicetree/bindings/firmware/google,gs101-acpm-ipc.yaml b/Documentation/devicetree/bindings/firmware/google,gs101-acpm-ipc.yaml
+index e68f9c3ca..1ffebf97c 100644
+--- a/Documentation/devicetree/bindings/firmware/google,gs101-acpm-ipc.yaml
++++ b/Documentation/devicetree/bindings/firmware/google,gs101-acpm-ipc.yaml
+@@ -22,7 +22,9 @@ description: |
+ 
+ properties:
+   compatible:
+-    const: google,gs101-acpm-ipc
++    enum:
++      - google,gs101-acpm-ipc
++      - google,gs201-acpm-ipc
+ 
+   "#clock-cells":
+     const: 1
+@@ -53,7 +55,9 @@ properties:
+ 
+     properties:
+       compatible:
+-        const: samsung,s2mpg10-pmic
++        enum:
++          - samsung,s2mpg10-pmic
++          - samsung,s2mpg12-pmic
+ 
+   pmic-2:
+     description: Child node describing the sub PMIC.
+@@ -62,7 +66,9 @@ properties:
+ 
+     properties:
+       compatible:
+-        const: samsung,s2mpg11-pmic
++        enum:
++          - samsung,s2mpg11-pmic
++          - samsung,s2mpg13-pmic
+ 
+   shmem:
+     description:
+diff --git a/Documentation/devicetree/bindings/i2c/i2c-exynos5.yaml b/Documentation/devicetree/bindings/i2c/i2c-exynos5.yaml
+index 32269239b..8b4332942 100644
+--- a/Documentation/devicetree/bindings/i2c/i2c-exynos5.yaml
++++ b/Documentation/devicetree/bindings/i2c/i2c-exynos5.yaml
+@@ -40,6 +40,7 @@ properties:
+       - items:
+           - enum:
+               - google,gs101-hsi2c
++              - google,gs201-hsi2c
+               - samsung,exynos2200-hsi2c
+               - samsung,exynos850-hsi2c
+               - samsung,exynos990-hsi2c
+diff --git a/Documentation/devicetree/bindings/input/touchscreen/goodix,gt9916.yaml b/Documentation/devicetree/bindings/input/touchscreen/goodix,gt9916.yaml
+index c40d92b7f..4113a33aa 100644
+--- a/Documentation/devicetree/bindings/input/touchscreen/goodix,gt9916.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/goodix,gt9916.yaml
+@@ -18,9 +18,13 @@ allOf:
+ 
+ properties:
+   compatible:
+-    enum:
+-      - goodix,gt9897
+-      - goodix,gt9916
++    oneOf:
++      - enum:
++          - goodix,gt9897
++          - goodix,gt9916
++      - items:
++          - const: goodix,gt9895
++          - const: goodix,gt9916
+ 
+   reg:
+     maxItems: 1
+diff --git a/Documentation/devicetree/bindings/interrupt-controller/google,gs201-vgpio2ap.yaml b/Documentation/devicetree/bindings/interrupt-controller/google,gs201-vgpio2ap.yaml
+new file mode 100644
+index 000000000..7dc82ebfd
+--- /dev/null
++++ b/Documentation/devicetree/bindings/interrupt-controller/google,gs201-vgpio2ap.yaml
+@@ -0,0 +1,53 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/interrupt-controller/google,gs201-vgpio2ap.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Google gs201 VGPIO2AP interrupt combiner
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description:
++  The APM firmware of the Google gs201 SoC forwards virtual GPIO events,
++  such as the in-band interrupts of the S2MPG12 and S2MPG13 PMICs, to the
++  application processor through the INTC0 block of SYSREG_VGPIO2AP. Up to
++  32 level sources are combined into one GIC interrupt. Line 0 is the main
++  PMIC (S2MPG12).
++
++properties:
++  compatible:
++    const: google,gs201-vgpio2ap
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++
++  interrupt-controller: true
++
++  "#interrupt-cells":
++    const: 2
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - interrupt-controller
++  - "#interrupt-cells"
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    interrupt-controller@182f0280 {
++        compatible = "google,gs201-vgpio2ap";
++        reg = <0x182f0280 0x20>;
++        interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH 0>;
++        interrupt-controller;
++        #interrupt-cells = <2>;
++    };
+diff --git a/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml b/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml
+index c109c1f7a..713a4e594 100644
+--- a/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml
++++ b/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml
+@@ -20,9 +20,13 @@ description:
+ 
+ properties:
+   compatible:
+-    enum:
+-      - google,gs101-mbox
+-      - samsung,exynos850-mbox
++    oneOf:
++      - enum:
++          - google,gs101-mbox
++          - samsung,exynos850-mbox
++      - items:
++          - const: google,gs201-mbox
++          - const: google,gs101-mbox
+ 
+   reg:
+     maxItems: 1
+diff --git a/Documentation/devicetree/bindings/mfd/samsung,s2mpg12-pmic.yaml b/Documentation/devicetree/bindings/mfd/samsung,s2mpg12-pmic.yaml
+new file mode 100644
+index 000000000..6fede27f4
+--- /dev/null
++++ b/Documentation/devicetree/bindings/mfd/samsung,s2mpg12-pmic.yaml
+@@ -0,0 +1,63 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/mfd/samsung,s2mpg12-pmic.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Samsung S2MPG12 Power Management IC
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description: |
++  This is part of the device tree bindings for the S2MPG12 Power Management IC
++  (PMIC), the main PMIC on boards with the Google gs201 (Tensor G2) SoC.
++
++  The Samsung S2MPG12 is a Power Management IC for mobile applications with buck
++  converters, various LDOs, power meters, an RTC and a power key input. It is
++  accessed through the ACPM firmware, so its node is a child of the ACPM IPC
++  node. Unlike the S2MPG10, its interrupt does not reach the SoC on a GPIO: the
++  APM firmware receives the PMIC in-band interrupt and forwards it to the
++  application processor, typically through the gs201 VGPIO2AP combiner.
++
++properties:
++  compatible:
++    const: samsung,s2mpg12-pmic
++
++  interrupts:
++    maxItems: 1
++
++  regulators:
++    type: object
++    $ref: /schemas/regulator/samsung,s2mpg12-regulator.yaml
++    description:
++      List of child nodes that specify the regulators.
++
++  system-power-controller: true
++
++  wakeup-source: true
++
++required:
++  - compatible
++  - interrupts
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/irq.h>
++
++    pmic {
++        compatible = "samsung,s2mpg12-pmic";
++        interrupts-extended = <&vgpio2ap 0 IRQ_TYPE_LEVEL_HIGH>;
++        wakeup-source;
++
++        regulators {
++            ldo8m {
++                regulator-name = "vdd085_usb";
++                regulator-min-microvolt = <725000>;
++                regulator-max-microvolt = <1300000>;
++                regulator-always-on;
++            };
++        };
++    };
+diff --git a/Documentation/devicetree/bindings/mfd/samsung,s2mpg13-pmic.yaml b/Documentation/devicetree/bindings/mfd/samsung,s2mpg13-pmic.yaml
+new file mode 100644
+index 000000000..db53c5f8e
+--- /dev/null
++++ b/Documentation/devicetree/bindings/mfd/samsung,s2mpg13-pmic.yaml
+@@ -0,0 +1,49 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/mfd/samsung,s2mpg13-pmic.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Samsung S2MPG13 Power Management IC
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description: |
++  This is part of the device tree bindings for the S2MPG13 Power Management IC
++  (PMIC), the sub PMIC on boards with the Google gs201 (Tensor G2) SoC.
++
++  The Samsung S2MPG13 is a Power Management IC for mobile applications with buck
++  converters, a buck-boost converter, various LDOs, power meters and GPIOs. It
++  is accessed through the ACPM firmware, so its node is a child of the ACPM IPC
++  node. Its events are reported through the interrupt of the main PMIC.
++
++properties:
++  compatible:
++    const: samsung,s2mpg13-pmic
++
++  regulators:
++    type: object
++    $ref: /schemas/regulator/samsung,s2mpg13-regulator.yaml
++    description:
++      List of child nodes that specify the regulators.
++
++required:
++  - compatible
++
++additionalProperties: false
++
++examples:
++  - |
++    pmic {
++        compatible = "samsung,s2mpg13-pmic";
++
++        regulators {
++            bucka {
++                regulator-name = "vdd18_sys";
++                regulator-min-microvolt = <1700000>;
++                regulator-max-microvolt = <2100000>;
++                regulator-always-on;
++            };
++        };
++    };
+diff --git a/Documentation/devicetree/bindings/phy/google,gs201-mipi-dphy.yaml b/Documentation/devicetree/bindings/phy/google,gs201-mipi-dphy.yaml
+new file mode 100644
+index 000000000..136065fab
+--- /dev/null
++++ b/Documentation/devicetree/bindings/phy/google,gs201-mipi-dphy.yaml
+@@ -0,0 +1,66 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/phy/google,gs201-mipi-dphy.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Google gs201 MIPI D-PHY of the DSI host
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description:
++  D-PHY with a clock lane, four data lanes and their PLL, between a DSI host and a
++  panel.
++
++properties:
++  compatible:
++    const: google,gs201-mipi-dphy
++
++  reg:
++    items:
++      - description: PLL and lanes
++      - description: Bias block
++
++  reg-names:
++    items:
++      - const: phy
++      - const: bias
++
++  clocks:
++    maxItems: 1
++
++  clock-names:
++    items:
++      - const: ref
++
++  "#phy-cells":
++    const: 0
++
++  samsung,sysreg:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: DISP system registers, with the reset of the lanes.
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - clocks
++  - clock-names
++  - "#phy-cells"
++  - samsung,sysreg
++
++additionalProperties: false
++
++examples:
++  - |
++    phy@1c2e0100 {
++        compatible = "google,gs201-mipi-dphy";
++        reg = <0x1c2e0100 0x700>,
++              <0x1c2e0000 0x100>;
++        reg-names = "phy", "bias";
++        clocks = <&ext_24_5m>;
++        clock-names = "ref";
++        #phy-cells = <0>;
++        samsung,sysreg = <&sysreg_disp>;
++    };
+diff --git a/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml b/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml
+index 2b20c0a5e..d8b569cf4 100644
+--- a/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml
++++ b/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml
+@@ -16,6 +16,7 @@ properties:
+   compatible:
+     enum:
+       - google,gs101-ufs-phy
++      - google,gs201-ufs-phy
+       - samsung,exynos7-ufs-phy
+       - samsung,exynosautov9-ufs-phy
+       - samsung,exynosautov920-ufs-phy
+diff --git a/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml b/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
+index a1b3d9e6a..931e068b7 100644
+--- a/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
++++ b/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
+@@ -26,6 +26,7 @@ properties:
+   compatible:
+     enum:
+       - google,gs101-usb31drd-phy
++      - google,gs201-usb31drd-phy
+       - samsung,exynos2200-usb32drd-phy
+       - samsung,exynos5250-usbdrd-phy
+       - samsung,exynos5420-usbdrd-phy
+@@ -138,7 +139,9 @@ allOf:
+       properties:
+         compatible:
+           contains:
+-            const: google,gs101-usb31drd-phy
++            enum:
++              - google,gs101-usb31drd-phy
++              - google,gs201-usb31drd-phy
+     then:
+       allOf:
+         - $ref: /schemas/usb/usb-switch.yaml#
+diff --git a/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl-wakeup-interrupt.yaml b/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl-wakeup-interrupt.yaml
+index 802911e23..f7f490423 100644
+--- a/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl-wakeup-interrupt.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl-wakeup-interrupt.yaml
+@@ -48,6 +48,7 @@ properties:
+       - items:
+           - enum:
+               - google,gs101-wakeup-eint
++              - google,gs201-wakeup-eint
+               - samsung,exynos2200-wakeup-eint
+               - samsung,exynos9610-wakeup-eint
+               - samsung,exynos9810-wakeup-eint
+diff --git a/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl.yaml b/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl.yaml
+index 1feb6a6fc..1a9633bef 100644
+--- a/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/samsung,pinctrl.yaml
+@@ -38,6 +38,7 @@ properties:
+       - axis,artpec8-pinctrl
+       - axis,artpec9-pinctrl
+       - google,gs101-pinctrl
++      - google,gs201-pinctrl
+       - samsung,s3c64xx-pinctrl
+       - samsung,s5pv210-pinctrl
+       - samsung,exynos2200-pinctrl
+@@ -139,6 +140,7 @@ allOf:
+           contains:
+             enum:
+               - google,gs101-pinctrl
++              - google,gs201-pinctrl
+               - samsung,exynos8890-pinctrl
+     then:
+       required:
+diff --git a/Documentation/devicetree/bindings/regulator/samsung,s2mpg12-regulator.yaml b/Documentation/devicetree/bindings/regulator/samsung,s2mpg12-regulator.yaml
+new file mode 100644
+index 000000000..fe2d40493
+--- /dev/null
++++ b/Documentation/devicetree/bindings/regulator/samsung,s2mpg12-regulator.yaml
+@@ -0,0 +1,30 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/regulator/samsung,s2mpg12-regulator.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Samsung S2MPG12 Power Management IC regulators
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description: |
++  This is part of the device tree bindings for the S2MPG12 Power Management IC
++  (PMIC).
++
++  The S2MPG12 PMIC provides 10 buck and 28 LDO regulators.
++
++  See also Documentation/devicetree/bindings/mfd/samsung,s2mpg12-pmic.yaml for
++  additional information and example.
++
++patternProperties:
++  # 10 bucks, 28 LDOs
++  "^(buck([1-9]|10)|ldo([1-9]|1[0-9]|2[0-8]))m$":
++    type: object
++    $ref: regulator.yaml#
++    unevaluatedProperties: false
++    description:
++      Properties for a single regulator.
++
++additionalProperties: false
+diff --git a/Documentation/devicetree/bindings/regulator/samsung,s2mpg13-regulator.yaml b/Documentation/devicetree/bindings/regulator/samsung,s2mpg13-regulator.yaml
+new file mode 100644
+index 000000000..db4efece9
+--- /dev/null
++++ b/Documentation/devicetree/bindings/regulator/samsung,s2mpg13-regulator.yaml
+@@ -0,0 +1,30 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/regulator/samsung,s2mpg13-regulator.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Samsung S2MPG13 Power Management IC regulators
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description: |
++  This is part of the device tree bindings for the S2MPG13 Power Management IC
++  (PMIC).
++
++  The S2MPG13 PMIC provides 13 buck, one buck-boost and 28 LDO regulators.
++
++  See also Documentation/devicetree/bindings/mfd/samsung,s2mpg13-pmic.yaml for
++  additional information and example.
++
++patternProperties:
++  # 13 bucks, 1 buck-boost, 28 LDOs
++  "^(buck([1-9]|10)s|buck[acd]|buckboost|ldo([1-9]|1[0-9]|2[0-8])s)$":
++    type: object
++    $ref: regulator.yaml#
++    unevaluatedProperties: false
++    description:
++      Properties for a single regulator.
++
++additionalProperties: false
+diff --git a/Documentation/devicetree/bindings/serial/samsung_uart.yaml b/Documentation/devicetree/bindings/serial/samsung_uart.yaml
+index 75ac2a08f..668b93a32 100644
+--- a/Documentation/devicetree/bindings/serial/samsung_uart.yaml
++++ b/Documentation/devicetree/bindings/serial/samsung_uart.yaml
+@@ -30,6 +30,7 @@ properties:
+           - samsung,exynos8895-uart
+       - items:
+           - enum:
++              - google,gs201-uart
+               - samsung,exynos2200-uart
+           - const: google,gs101-uart
+       - items:
+diff --git a/Documentation/devicetree/bindings/soc/google/google,gs101-pmu-intr-gen.yaml b/Documentation/devicetree/bindings/soc/google/google,gs101-pmu-intr-gen.yaml
+index 2be022ca6..f84ec35a0 100644
+--- a/Documentation/devicetree/bindings/soc/google/google,gs101-pmu-intr-gen.yaml
++++ b/Documentation/devicetree/bindings/soc/google/google,gs101-pmu-intr-gen.yaml
+@@ -14,9 +14,14 @@ maintainers:
+ 
+ properties:
+   compatible:
+-    items:
+-      - const: google,gs101-pmu-intr-gen
+-      - const: syscon
++    oneOf:
++      - items:
++          - const: google,gs101-pmu-intr-gen
++          - const: syscon
++      - items:
++          - const: google,gs201-pmu-intr-gen
++          - const: google,gs101-pmu-intr-gen
++          - const: syscon
+ 
+   reg:
+     maxItems: 1
+diff --git a/Documentation/devicetree/bindings/soc/samsung/exynos-pmu.yaml b/Documentation/devicetree/bindings/soc/samsung/exynos-pmu.yaml
+index 5bd39876e..b7855c5a5 100644
+--- a/Documentation/devicetree/bindings/soc/samsung/exynos-pmu.yaml
++++ b/Documentation/devicetree/bindings/soc/samsung/exynos-pmu.yaml
+@@ -14,6 +14,9 @@ properties:
+     oneOf:
+       - enum:
+           - google,gs101-pmu
++      - items:
++          - const: google,gs201-pmu
++          - const: google,gs101-pmu
+       - items:
+           - enum:
+               - samsung,exynos3250-pmu
+diff --git a/Documentation/devicetree/bindings/soc/samsung/exynos-usi.yaml b/Documentation/devicetree/bindings/soc/samsung/exynos-usi.yaml
+index c694926e5..3e0941f99 100644
+--- a/Documentation/devicetree/bindings/soc/samsung/exynos-usi.yaml
++++ b/Documentation/devicetree/bindings/soc/samsung/exynos-usi.yaml
+@@ -36,6 +36,7 @@ properties:
+       - items:
+           - enum:
+               - google,gs101-usi
++              - google,gs201-usi
+               - samsung,exynos2200-usi
+               - samsung,exynosautov9-usi
+               - samsung,exynosautov920-usi
+diff --git a/Documentation/devicetree/bindings/soc/samsung/samsung,exynos-sysreg.yaml b/Documentation/devicetree/bindings/soc/samsung/samsung,exynos-sysreg.yaml
+index fcdb9ffd2..480efda88 100644
+--- a/Documentation/devicetree/bindings/soc/samsung/samsung,exynos-sysreg.yaml
++++ b/Documentation/devicetree/bindings/soc/samsung/samsung,exynos-sysreg.yaml
+@@ -21,6 +21,14 @@ properties:
+               - google,gs101-misc-sysreg
+               - google,gs101-peric0-sysreg
+               - google,gs101-peric1-sysreg
++              - google,gs201-apm-sysreg
++              - google,gs201-disp-sysreg
++              - google,gs201-dpu-sysreg
++              - google,gs201-hsi0-sysreg
++              - google,gs201-hsi2-sysreg
++              - google,gs201-misc-sysreg
++              - google,gs201-peric0-sysreg
++              - google,gs201-peric1-sysreg
+               - samsung,exynos2200-cmgp-sysreg
+               - samsung,exynos2200-peric0-sysreg
+               - samsung,exynos2200-peric1-sysreg
+@@ -100,6 +108,13 @@ allOf:
+               - google,gs101-misc-sysreg
+               - google,gs101-peric0-sysreg
+               - google,gs101-peric1-sysreg
++              - google,gs201-disp-sysreg
++              - google,gs201-dpu-sysreg
++              - google,gs201-hsi0-sysreg
++              - google,gs201-hsi2-sysreg
++              - google,gs201-misc-sysreg
++              - google,gs201-peric0-sysreg
++              - google,gs201-peric1-sysreg
+               - samsung,exynos850-cmgp-sysreg
+               - samsung,exynos850-peri-sysreg
+               - samsung,exynos850-sysreg
+diff --git a/Documentation/devicetree/bindings/spi/samsung,spi.yaml b/Documentation/devicetree/bindings/spi/samsung,spi.yaml
+index 1ce8b2770..2c31335ed 100644
+--- a/Documentation/devicetree/bindings/spi/samsung,spi.yaml
++++ b/Documentation/devicetree/bindings/spi/samsung,spi.yaml
+@@ -30,6 +30,9 @@ properties:
+               - samsung,exynos8895-spi
+               - samsung,exynosautov920-spi
+           - const: samsung,exynos850-spi
++      - items:
++          - const: google,gs201-spi
++          - const: google,gs101-spi
+       - const: samsung,exynos7-spi
+         deprecated: true
+ 
+diff --git a/Documentation/devicetree/bindings/thermal/google,gs101-tmu-top.yaml b/Documentation/devicetree/bindings/thermal/google,gs101-tmu-top.yaml
+index 75560ebca..3f5a030f7 100644
+--- a/Documentation/devicetree/bindings/thermal/google,gs101-tmu-top.yaml
++++ b/Documentation/devicetree/bindings/thermal/google,gs101-tmu-top.yaml
+@@ -25,17 +25,27 @@ description:
+ 
+ properties:
+   compatible:
+-    const: google,gs101-tmu-top
++    enum:
++      - google,gs101-tmu-top
++      - google,gs201-tmu
+ 
+   reg:
+-    maxItems: 1
++    minItems: 1
++    items:
++      - description: TMU_TOP registers
++      - description: TMU_SUB registers
+ 
+   clocks:
++    minItems: 1
+     items:
+-      - description: APB peripheral clock (PCLK) for TMU register access.
++      - description: APB peripheral clock (PCLK) for TMU_TOP register access.
++      - description: APB peripheral clock (PCLK) for TMU_SUB register access.
+ 
+   interrupts:
+-    maxItems: 1
++    minItems: 1
++    items:
++      - description: TMU_TOP interrupt
++      - description: TMU_SUB interrupt
+ 
+   "#thermal-sensor-cells":
+     const: 1
+@@ -52,6 +62,33 @@ required:
+   - "#thermal-sensor-cells"
+   - samsung,acpm-ipc
+ 
++allOf:
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-tmu
++    then:
++      description:
++        One ACPM TMU instance covers both the TMU_TOP and TMU_SUB blocks.
++        The sensor specifier is the ACPM thermal zone id (0 BIG, 1 MID,
++        2 LITTLE, 3 G3D, 4 ISP, 5 TPU, 6 AUR).
++      properties:
++        reg:
++          minItems: 2
++        clocks:
++          minItems: 2
++        interrupts:
++          minItems: 2
++    else:
++      properties:
++        reg:
++          maxItems: 1
++        clocks:
++          maxItems: 1
++        interrupts:
++          maxItems: 1
++
+ additionalProperties: false
+ 
+ examples:
+diff --git a/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml b/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
+index 710ce493f..6e40fe274 100644
+--- a/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
++++ b/Documentation/devicetree/bindings/ufs/samsung,exynos-ufs.yaml
+@@ -16,6 +16,7 @@ properties:
+   compatible:
+     enum:
+       - google,gs101-ufs
++      - google,gs201-ufs
+       - samsung,exynos7-ufs
+       - samsung,exynosautov9-ufs
+       - samsung,exynosautov9-ufs-vh
+@@ -90,7 +91,9 @@ allOf:
+       properties:
+         compatible:
+           contains:
+-            const: google,gs101-ufs
++            enum:
++              - google,gs101-ufs
++              - google,gs201-ufs
+ 
+     then:
+       properties:
+diff --git a/Documentation/devicetree/bindings/usb/samsung,exynos-dwc3.yaml b/Documentation/devicetree/bindings/usb/samsung,exynos-dwc3.yaml
+index 8af0143c3..c6fb8e070 100644
+--- a/Documentation/devicetree/bindings/usb/samsung,exynos-dwc3.yaml
++++ b/Documentation/devicetree/bindings/usb/samsung,exynos-dwc3.yaml
+@@ -21,6 +21,9 @@ properties:
+           - samsung,exynos7870-dwusb3
+           - samsung,exynos850-dwusb3
+           - samsung,exynosautov920-dwusb3
++      - items:
++          - const: google,gs201-dwusb3
++          - const: google,gs101-dwusb3
+       - items:
+           - const: samsung,exynos8890-dwusb3
+           - const: samsung,exynos7-dwusb3
+diff --git a/Documentation/devicetree/bindings/watchdog/samsung-wdt.yaml b/Documentation/devicetree/bindings/watchdog/samsung-wdt.yaml
+index a32c47831..000064de7 100644
+--- a/Documentation/devicetree/bindings/watchdog/samsung-wdt.yaml
++++ b/Documentation/devicetree/bindings/watchdog/samsung-wdt.yaml
+@@ -32,6 +32,9 @@ properties:
+           - enum:
+               - tesla,fsd-wdt
+           - const: samsung,exynos7-wdt
++      - items:
++          - const: google,gs201-wdt
++          - const: google,gs101-wdt
+ 
+   reg:
+     maxItems: 1
+@@ -52,13 +55,13 @@ properties:
+     enum: [0, 1, 2]
+     description:
+       Index of CPU cluster on which watchdog is running (in case of Exynos850,
+-      Exynos990 or Google gs101).
++      Exynos990, Google gs101 or gs201).
+ 
+   samsung,syscon-phandle:
+     $ref: /schemas/types.yaml#/definitions/phandle
+     description:
+       Phandle to the PMU system controller node (in case of Exynos5250,
+-      Exynos5420, Exynos5515, Exynos7, Exynos850, Exynos990 and gs101).
++      Exynos5420, Exynos5515, Exynos7, Exynos850, Exynos990, gs101 and gs201).
+ 
+ required:
+   - compatible
+diff --git a/arch/arm64/boot/dts/exynos/google/Makefile b/arch/arm64/boot/dts/exynos/google/Makefile
+index 7385f82b0..91e6dbbac 100644
+--- a/arch/arm64/boot/dts/exynos/google/Makefile
++++ b/arch/arm64/boot/dts/exynos/google/Makefile
+@@ -2,4 +2,5 @@
+ 
+ dtb-$(CONFIG_ARCH_EXYNOS) += \
+ 	gs101-oriole.dtb \
+-	gs101-raven.dtb
++	gs101-raven.dtb \
++	gs201-lynx.dtb
+diff --git a/drivers/clk/samsung/Makefile b/drivers/clk/samsung/Makefile
+index b3e994bd5..bc65b8b80 100644
+--- a/drivers/clk/samsung/Makefile
++++ b/drivers/clk/samsung/Makefile
+@@ -30,6 +30,7 @@ obj-$(CONFIG_EXYNOS_ARM64_COMMON_CLK)	+= clk-exynos990.o
+ obj-$(CONFIG_EXYNOS_ARM64_COMMON_CLK)	+= clk-exynosautov9.o
+ obj-$(CONFIG_EXYNOS_ARM64_COMMON_CLK)	+= clk-exynosautov920.o
+ obj-$(CONFIG_EXYNOS_ARM64_COMMON_CLK)	+= clk-gs101.o
++obj-$(CONFIG_EXYNOS_ARM64_COMMON_CLK)	+= clk-gs201.o
+ obj-$(CONFIG_EXYNOS_ACPM_CLK)		+= clk-acpm.o
+ obj-$(CONFIG_S3C64XX_COMMON_CLK)	+= clk-s3c64xx.o
+ obj-$(CONFIG_S5PV210_COMMON_CLK)	+= clk-s5pv210.o clk-s5pv210-audss.o
+diff --git a/drivers/clk/samsung/clk-acpm.c b/drivers/clk/samsung/clk-acpm.c
+index d5f1e73e0..f00225a20 100644
+--- a/drivers/clk/samsung/clk-acpm.c
++++ b/drivers/clk/samsung/clk-acpm.c
+@@ -72,6 +72,12 @@ static const struct acpm_clk_variant gs101_acpm_clks[] = {
+ 	ACPM_CLK("bo"),
+ };
+ 
++/*
++ * gs201 exposes the same DVFS domains as gs101, with the same ids and order
++ * (ACPM_DVFS_MIF .. ACPM_DVFS_BO, 0x0B040000 .. 0x0B04000D downstream).
++ */
++#define gs201_acpm_clks gs101_acpm_clks
++
+ static unsigned long bypass_acpm_exynos850_get_rate(struct clk_hw *hw,
+ 						    unsigned long parent_rate)
+ {
+@@ -91,6 +97,12 @@ static const struct acpm_clk_driver_data acpm_clk_gs101 = {
+ 	.mbox_chan_id = 0,
+ };
+ 
++static const struct acpm_clk_driver_data acpm_clk_gs201 = {
++	.clks = gs201_acpm_clks,
++	.nr_clks = ARRAY_SIZE(gs201_acpm_clks),
++	.mbox_chan_id = 0,
++};
++
+ static unsigned long acpm_clk_recalc_rate(struct clk_hw *hw,
+ 					  unsigned long parent_rate)
+ {
+@@ -203,6 +215,7 @@ static int acpm_clk_probe(struct platform_device *pdev)
+ static const struct platform_device_id acpm_clk_id[] = {
+ 	{ .name = "exynos850-acpm-clk", (kernel_ulong_t)&acpm_clk_exynos850 },
+ 	{ .name = "gs101-acpm-clk", (kernel_ulong_t)&acpm_clk_gs101 },
++	{ .name = "gs201-acpm-clk", (kernel_ulong_t)&acpm_clk_gs201 },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(platform, acpm_clk_id);
+diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
+index a575caf87..e07babaaa 100644
+--- a/drivers/firmware/samsung/exynos-acpm.c
++++ b/drivers/firmware/samsung/exynos-acpm.c
+@@ -880,11 +880,21 @@ static const struct acpm_match_data acpm_gs101 = {
+ 	.acpm_clk_dev_name = "gs101-acpm-clk",
+ };
+ 
++/* gs201: same protocol and initdata location as gs101 */
++static const struct acpm_match_data acpm_gs201 = {
++	.initdata_base = ACPM_GS101_INITDATA_BASE,
++	.acpm_clk_dev_name = "gs201-acpm-clk",
++};
++
+ static const struct of_device_id acpm_match[] = {
+ 	{
+ 		.compatible = "google,gs101-acpm-ipc",
+ 		.data = &acpm_gs101,
+ 	},
++	{
++		.compatible = "google,gs201-acpm-ipc",
++		.data = &acpm_gs201,
++	},
+ 	{},
+ };
+ MODULE_DEVICE_TABLE(of, acpm_match);
+diff --git a/drivers/gpu/drm/exynos/Kconfig b/drivers/gpu/drm/exynos/Kconfig
+index a59131ae1..33a878c58 100644
+--- a/drivers/gpu/drm/exynos/Kconfig
++++ b/drivers/gpu/drm/exynos/Kconfig
+@@ -36,6 +36,18 @@ config DRM_EXYNOS7_DECON
+ 	help
+ 	  Choose this option if you want to use Exynos DECON for DRM.
+ 
++config DRM_EXYNOS_GS101_DECON
++	bool "DECON, DPP and DSIM on Google gs101/gs201"
++	select DRM_BRIDGE_CONNECTOR
++	select DRM_DISPLAY_DSC_HELPER
++	select DRM_DISPLAY_HELPER
++	select DRM_MIPI_DSI
++	select DRM_PANEL
++	help
++	  Choose this option if you want to use the display controller and the
++	  MIPI DSI host of the Google gs101/gs201 (Tensor) SoCs for DRM.
++	  You also need the driver of the panel of your device.
++
+ config DRM_EXYNOS_MIXER
+ 	bool "Mixer"
+ 	help
+diff --git a/drivers/gpu/drm/exynos/Makefile b/drivers/gpu/drm/exynos/Makefile
+index 2fd2f3ee4..637cf3292 100644
+--- a/drivers/gpu/drm/exynos/Makefile
++++ b/drivers/gpu/drm/exynos/Makefile
+@@ -10,6 +10,8 @@ exynosdrm-$(CONFIG_DRM_FBDEV_EMULATION) += exynos_drm_fbdev.o
+ exynosdrm-$(CONFIG_DRM_EXYNOS_FIMD)	+= exynos_drm_fimd.o
+ exynosdrm-$(CONFIG_DRM_EXYNOS5433_DECON)	+= exynos5433_drm_decon.o
+ exynosdrm-$(CONFIG_DRM_EXYNOS7_DECON)	+= exynos7_drm_decon.o
++exynosdrm-$(CONFIG_DRM_EXYNOS_GS101_DECON)	+= gs101_drm_decon.o gs101_drm_dpp.o \
++					   gs101_drm_dsim.o
+ exynosdrm-$(CONFIG_DRM_EXYNOS_DPI)	+= exynos_drm_dpi.o
+ exynosdrm-$(CONFIG_DRM_EXYNOS_DSI)	+= exynos_drm_dsi.o
+ exynosdrm-$(CONFIG_DRM_EXYNOS_DP)	+= exynos_dp.o
+diff --git a/drivers/gpu/drm/exynos/exynos_drm_drv.c b/drivers/gpu/drm/exynos/exynos_drm_drv.c
+index 9ee300868..9314edb10 100644
+--- a/drivers/gpu/drm/exynos/exynos_drm_drv.c
++++ b/drivers/gpu/drm/exynos/exynos_drm_drv.c
+@@ -7,6 +7,7 @@
+  *	Seung-Woo Kim <sw0312.kim@samsung.com>
+  */
+ 
++#include <linux/aperture.h>
+ #include <linux/component.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/platform_device.h>
+@@ -167,6 +168,13 @@ static struct exynos_drm_driver_info exynos_drm_drivers[] = {
+ 	}, {
+ 		DRV_PTR(decon_driver, CONFIG_DRM_EXYNOS7_DECON),
+ 		DRM_COMPONENT_DRIVER
++	}, {
++		DRV_PTR(gs101_dpp_driver, CONFIG_DRM_EXYNOS_GS101_DECON),
++	}, {
++		DRV_PTR(gs101_dsim_driver, CONFIG_DRM_EXYNOS_GS101_DECON),
++	}, {
++		DRV_PTR(gs101_decon_driver, CONFIG_DRM_EXYNOS_GS101_DECON),
++		DRM_COMPONENT_DRIVER
+ 	}, {
+ 		DRV_PTR(mixer_driver, CONFIG_DRM_EXYNOS_MIXER),
+ 		DRM_COMPONENT_DRIVER
+@@ -273,6 +281,11 @@ static int exynos_drm_bind(struct device *dev)
+ 	if (ret)
+ 		goto err_mode_config_cleanup;
+ 
++	/* the bootloader may have set up a framebuffer for simpledrm or efifb */
++	ret = aperture_remove_all_conflicting_devices(exynos_drm_driver.name);
++	if (ret)
++		goto err_unbind_all;
++
+ 	ret = drm_vblank_init(drm, drm->mode_config.num_crtc);
+ 	if (ret)
+ 		goto err_unbind_all;
+diff --git a/drivers/gpu/drm/exynos/exynos_drm_drv.h b/drivers/gpu/drm/exynos/exynos_drm_drv.h
+index b126cd129..5114d6c1b 100644
+--- a/drivers/gpu/drm/exynos/exynos_drm_drv.h
++++ b/drivers/gpu/drm/exynos/exynos_drm_drv.h
+@@ -249,6 +249,9 @@ static inline int exynos_drm_check_fimc_device(struct device *dev)
+ extern struct platform_driver fimd_driver;
+ extern struct platform_driver exynos5433_decon_driver;
+ extern struct platform_driver decon_driver;
++extern struct platform_driver gs101_dpp_driver;
++extern struct platform_driver gs101_decon_driver;
++extern struct platform_driver gs101_dsim_driver;
+ extern struct platform_driver dp_driver;
+ extern struct platform_driver dsi_driver;
+ extern struct platform_driver mixer_driver;
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index 7a520b4d6..b9eb8ce75 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -1060,6 +1060,18 @@ config DRM_PANEL_SAMSUNG_S6E3FC2X01
+ 
+ 	    Samsung AMS641RW (found in the OnePlus 6T smartphone)
+ 
++config DRM_PANEL_SAMSUNG_S6E3FC5
++	tristate "Samsung S6E3FC5 DSI panel"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	select DRM_DISPLAY_DSC_HELPER
++	select DRM_DISPLAY_HELPER
++	help
++	  Say Y or M here if you want to enable support for the 1080x2400
++	  command mode AMOLED panel with the Samsung S6E3FC5 controller found in
++	  the Google Pixel 7a.
++
+ config DRM_PANEL_SAMSUNG_S6E3HA2
+ 	tristate "Samsung S6E3HA2 DSI video mode panel"
+ 	depends on OF
+diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
+index da5175909..313f40c63 100644
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -101,6 +101,7 @@ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6D27A1) += panel-samsung-s6d27a1.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6D7AA0) += panel-samsung-s6d7aa0.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3FA7) += panel-samsung-s6e3fa7.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3FC2X01) += panel-samsung-s6e3fc2x01.o
++obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3FC5) += panel-samsung-s6e3fc5.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3HA2) += panel-samsung-s6e3ha2.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3HA8) += panel-samsung-s6e3ha8.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E63J0X03) += panel-samsung-s6e63j0x03.o
+diff --git a/drivers/input/misc/Kconfig b/drivers/input/misc/Kconfig
+index 169768e3d..ffbaf1995 100644
+--- a/drivers/input/misc/Kconfig
++++ b/drivers/input/misc/Kconfig
+@@ -262,6 +262,16 @@ config INPUT_MAX7360_ROTARY
+ 	  To compile this driver as a module, choose M here: the module will be
+ 	  called max7360_rotary.
+ 
++config INPUT_S2MPG12_PWRKEY
++	tristate "Samsung S2MPG12 PMIC power key"
++	depends on MFD_SEC_ACPM
++	help
++	  Support the power key of the Samsung S2MPG12 PMIC found on boards
++	  with the Google gs201 (Tensor G2) SoC.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called s2mpg12-pwrkey.
++
+ config INPUT_MAX77650_ONKEY
+ 	tristate "Maxim MAX77650 ONKEY support"
+ 	depends on MFD_MAX77650
+diff --git a/drivers/input/misc/Makefile b/drivers/input/misc/Makefile
+index 1339619f0..f82d35690 100644
+--- a/drivers/input/misc/Makefile
++++ b/drivers/input/misc/Makefile
+@@ -55,6 +55,7 @@ obj-$(CONFIG_INPUT_KEYSPAN_REMOTE)	+= keyspan_remote.o
+ obj-$(CONFIG_INPUT_KXTJ9)		+= kxtj9.o
+ obj-$(CONFIG_INPUT_M68K_BEEP)		+= m68kspkr.o
+ obj-$(CONFIG_INPUT_MAX7360_ROTARY)	+= max7360-rotary.o
++obj-$(CONFIG_INPUT_S2MPG12_PWRKEY)	+= s2mpg12-pwrkey.o
+ obj-$(CONFIG_INPUT_MAX77650_ONKEY)	+= max77650-onkey.o
+ obj-$(CONFIG_INPUT_MAX77693_HAPTIC)	+= max77693-haptic.o
+ obj-$(CONFIG_INPUT_MAX8925_ONKEY)	+= max8925_onkey.o
+diff --git a/drivers/input/misc/s2mpg12-pwrkey.c b/drivers/input/misc/s2mpg12-pwrkey.c
+new file mode 100644
+index 000000000..2ee761e4a
+--- /dev/null
++++ b/drivers/input/misc/s2mpg12-pwrkey.c
+@@ -0,0 +1,119 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Power key of the Samsung S2MPG12 PMIC (Google gs201 / Tensor G2)
++ *
++ * The power button is only wired to the PMIC. It raises PWRONR when the key
++ * goes down and PWRONF when it is released.
++ */
++
++#include <linux/device.h>
++#include <linux/input.h>
++#include <linux/interrupt.h>
++#include <linux/mfd/samsung/core.h>
++#include <linux/mfd/samsung/s2mpg12.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++
++struct s2mpg12_pwrkey {
++	struct input_dev *input;
++	struct regmap *regmap;
++};
++
++static irqreturn_t s2mpg12_pwrkey_released(int irq, void *data)
++{
++	struct s2mpg12_pwrkey *pk = data;
++
++	input_report_key(pk->input, KEY_POWER, 0);
++	input_sync(pk->input);
++
++	return IRQ_HANDLED;
++}
++
++static irqreturn_t s2mpg12_pwrkey_pressed(int irq, void *data)
++{
++	struct s2mpg12_pwrkey *pk = data;
++	unsigned int status;
++
++	input_report_key(pk->input, KEY_POWER, 1);
++	input_sync(pk->input);
++
++	/*
++	 * Both edges can be latched in the same interrupt, where PWRONF is
++	 * always handled first. After a short press that would leave the key
++	 * stuck, so check if it is still down.
++	 */
++	if (!regmap_read(pk->regmap, S2MPG12_PMIC_STATUS1, &status) &&
++	    !(status & S2MPG12_PMIC_STATUS1_PWRON)) {
++		input_report_key(pk->input, KEY_POWER, 0);
++		input_sync(pk->input);
++	}
++
++	return IRQ_HANDLED;
++}
++
++static int s2mpg12_pwrkey_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct sec_pmic_dev *sec_pmic = dev_get_drvdata(dev->parent);
++	struct s2mpg12_pwrkey *pk;
++	int irq_f, irq_r, ret;
++
++	pk = devm_kzalloc(dev, sizeof(*pk), GFP_KERNEL);
++	if (!pk)
++		return -ENOMEM;
++
++	pk->regmap = sec_pmic->regmap_pmic;
++
++	irq_f = platform_get_irq_byname(pdev, "pwronf");
++	if (irq_f < 0)
++		return irq_f;
++
++	irq_r = platform_get_irq_byname(pdev, "pwronr");
++	if (irq_r < 0)
++		return irq_r;
++
++	pk->input = devm_input_allocate_device(dev);
++	if (!pk->input)
++		return -ENOMEM;
++
++	pk->input->name = "s2mpg12-pwrkey";
++	pk->input->phys = "s2mpg12-pwrkey/input0";
++	pk->input->id.bustype = BUS_HOST;
++	input_set_capability(pk->input, EV_KEY, KEY_POWER);
++
++	ret = devm_request_threaded_irq(dev, irq_f, NULL, s2mpg12_pwrkey_released,
++					IRQF_ONESHOT, "s2mpg12-pwronf", pk);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to request PWRONF IRQ\n");
++
++	ret = devm_request_threaded_irq(dev, irq_r, NULL, s2mpg12_pwrkey_pressed,
++					IRQF_ONESHOT, "s2mpg12-pwronr", pk);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to request PWRONR IRQ\n");
++
++	ret = input_register_device(pk->input);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to register input device\n");
++
++	return devm_device_init_wakeup(dev);
++}
++
++static const struct platform_device_id s2mpg12_pwrkey_id[] = {
++	{ "s2mpg12-pwrkey" },
++	{ }
++};
++MODULE_DEVICE_TABLE(platform, s2mpg12_pwrkey_id);
++
++static struct platform_driver s2mpg12_pwrkey_driver = {
++	.driver = {
++		.name = "s2mpg12-pwrkey",
++	},
++	.probe = s2mpg12_pwrkey_probe,
++	.id_table = s2mpg12_pwrkey_id,
++};
++module_platform_driver(s2mpg12_pwrkey_driver);
++
++MODULE_DESCRIPTION("Samsung S2MPG12 PMIC power key driver");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/input/touchscreen/goodix_berlin_core.c b/drivers/input/touchscreen/goodix_berlin_core.c
+index c2d5b8929..453389549 100644
+--- a/drivers/input/touchscreen/goodix_berlin_core.c
++++ b/drivers/input/touchscreen/goodix_berlin_core.c
+@@ -142,8 +142,10 @@ struct goodix_berlin_touch {
+ 	__le16 x;
+ 	__le16 y;
+ 	__le16 w;
+-};
++	/* Some ICs append more fields, see point_struct_len in IC_INFO */
++} __packed;
+ #define GOODIX_BERLIN_TOUCH_SIZE	sizeof(struct goodix_berlin_touch)
++#define GOODIX_BERLIN_TOUCH_SIZE_MAX	16
+ 
+ struct goodix_berlin_header {
+ 	u8 status;
+@@ -157,7 +159,7 @@ struct goodix_berlin_header {
+ struct goodix_berlin_event {
+ 	struct goodix_berlin_header hdr;
+ 	/* The data below is u16/__le16 aligned */
+-	u8 data[GOODIX_BERLIN_TOUCH_SIZE * GOODIX_BERLIN_MAX_TOUCH +
++	u8 data[GOODIX_BERLIN_TOUCH_SIZE_MAX * GOODIX_BERLIN_MAX_TOUCH +
+ 		GOODIX_BERLIN_CHECKSUM_SIZE];
+ };
+ 
+@@ -174,6 +176,7 @@ struct goodix_berlin_core {
+ 
+ 	/* Runtime parameters extracted from IC_INFO buffer  */
+ 	u32 touch_data_addr;
++	unsigned int touch_size;
+ 
+ 	const struct goodix_berlin_ic_data *ic_data;
+ 
+@@ -350,6 +353,14 @@ static int goodix_berlin_parse_ic_info(struct goodix_berlin_core *cd,
+ 	misc = (struct goodix_berlin_ic_info_misc *)&data[offset];
+ 	cd->touch_data_addr = le32_to_cpu(misc->touch_data_addr);
+ 
++	cd->touch_size = le16_to_cpu(misc->point_struct_len);
++	if (cd->touch_size < GOODIX_BERLIN_TOUCH_SIZE ||
++	    cd->touch_size > GOODIX_BERLIN_TOUCH_SIZE_MAX) {
++		dev_warn(cd->dev, "unexpected touch data size %u, using %zu\n",
++			 cd->touch_size, GOODIX_BERLIN_TOUCH_SIZE);
++		cd->touch_size = GOODIX_BERLIN_TOUCH_SIZE;
++	}
++
+ 	return 0;
+ 
+ invalid_offset:
+@@ -416,14 +427,14 @@ static int goodix_berlin_get_ic_info(struct goodix_berlin_core *cd)
+ static int goodix_berlin_get_remaining_contacts(struct goodix_berlin_core *cd,
+ 						int n)
+ {
+-	size_t offset = 2 * GOODIX_BERLIN_TOUCH_SIZE +
++	size_t offset = 2 * cd->touch_size +
+ 				GOODIX_BERLIN_CHECKSUM_SIZE;
+ 	u32 addr = cd->touch_data_addr + GOODIX_BERLIN_HEADER_SIZE + offset;
+ 	int error;
+ 
+ 	error = regmap_raw_read(cd->regmap, addr,
+ 				&cd->event.data[offset],
+-				(n - 2) * GOODIX_BERLIN_TOUCH_SIZE);
++				(n - 2) * cd->touch_size);
+ 	if (error) {
+ 		dev_err_ratelimited(cd->dev, "failed to get touch data, %d\n",
+ 				    error);
+@@ -435,14 +446,12 @@ static int goodix_berlin_get_remaining_contacts(struct goodix_berlin_core *cd,
+ 
+ static void goodix_berlin_report_state(struct goodix_berlin_core *cd, int n)
+ {
+-	struct goodix_berlin_touch *touch_data =
+-			(struct goodix_berlin_touch *)cd->event.data;
+-	struct goodix_berlin_touch *t;
++	const struct goodix_berlin_touch *t;
+ 	int i;
+ 	u8 type, id;
+ 
+ 	for (i = 0; i < n; i++) {
+-		t = &touch_data[i];
++		t = (const void *)&cd->event.data[i * cd->touch_size];
+ 
+ 		type = FIELD_GET(GOODIX_BERLIN_POINT_TYPE_MASK, t->status);
+ 		if (type == GOODIX_BERLIN_POINT_TYPE_STYLUS ||
+@@ -491,7 +500,7 @@ static void goodix_berlin_touch_handler(struct goodix_berlin_core *cd)
+ 	}
+ 
+ 	if (touch_num) {
+-		int len = touch_num * GOODIX_BERLIN_TOUCH_SIZE +
++		int len = touch_num * cd->touch_size +
+ 			  GOODIX_BERLIN_CHECKSUM_SIZE;
+ 		if (!goodix_berlin_checksum_valid(cd->event.data, len)) {
+ 			dev_err(cd->dev, "touch data checksum error: %*ph\n",
+@@ -522,7 +531,7 @@ static irqreturn_t goodix_berlin_irq(int irq, void *data)
+ 	/*
+ 	 * First, read buffer with space for 2 touch events:
+ 	 * - GOODIX_BERLIN_HEADER_SIZE = 8 bytes
+-	 * - GOODIX_BERLIN_TOUCH_SIZE * 2 = 16 bytes
++	 * - touch_size * 2 = 16 bytes (8 bytes per touch on most ICs)
+ 	 * - GOODIX_BERLIN_CHECKLSUM_SIZE = 2 bytes
+ 	 * For a total of 26 bytes.
+ 	 *
+@@ -557,7 +566,7 @@ static irqreturn_t goodix_berlin_irq(int irq, void *data)
+ 	error = regmap_raw_read(cd->regmap, cd->touch_data_addr,
+ 				&cd->event,
+ 				GOODIX_BERLIN_HEADER_SIZE +
+-					2 * GOODIX_BERLIN_TOUCH_SIZE +
++					2 * cd->touch_size +
+ 					GOODIX_BERLIN_CHECKSUM_SIZE);
+ 	if (error) {
+ 		dev_warn_ratelimited(cd->dev,
+diff --git a/drivers/irqchip/Kconfig b/drivers/irqchip/Kconfig
+index ca915fca0..caf880ee8 100644
+--- a/drivers/irqchip/Kconfig
++++ b/drivers/irqchip/Kconfig
+@@ -698,6 +698,19 @@ config THEAD_C900_ACLINT_SSWI
+ 	bool
+ 	select ACLINT_SSWI
+ 
++config GS201_VGPIO2AP_IRQ
++	bool "Google gs201 VGPIO2AP interrupt combiner"
++	depends on ARCH_EXYNOS || COMPILE_TEST
++	select IRQ_DOMAIN
++	default ARCH_EXYNOS
++	help
++	  Interrupt combiner through which the APM firmware forwards virtual
++	  GPIO events, such as the S2MPG12/S2MPG13 PMIC interrupts, to the
++	  application processor on Google gs201 (Tensor G2).
++
++	  Say Y here if you want to use the PMIC interrupts (power key, RTC
++	  alarm) on a gs201 based device.
++
+ config EXYNOS_IRQ_COMBINER
+ 	bool "Samsung Exynos IRQ combiner support" if COMPILE_TEST
+ 	depends on (ARCH_EXYNOS && ARM) || COMPILE_TEST
+diff --git a/drivers/irqchip/Makefile b/drivers/irqchip/Makefile
+index 16a5fd126..a2a86adb1 100644
+--- a/drivers/irqchip/Makefile
++++ b/drivers/irqchip/Makefile
+@@ -10,6 +10,7 @@ obj-$(CONFIG_ARCH_BCM2835)		+= irq-bcm2836.o
+ obj-$(CONFIG_ARCH_ACTIONS)		+= irq-owl-sirq.o
+ obj-$(CONFIG_DAVINCI_CP_INTC)		+= irq-davinci-cp-intc.o
+ obj-$(CONFIG_EXYNOS_IRQ_COMBINER)	+= exynos-combiner.o
++obj-$(CONFIG_GS201_VGPIO2AP_IRQ)	+= irq-gs201-vgpio2ap.o
+ obj-$(CONFIG_ECONET_EN751221_INTC)	+= irq-econet-en751221.o
+ obj-$(CONFIG_FARADAY_FTINTC010)		+= irq-ftintc010.o
+ obj-$(CONFIG_ARCH_HIP04)		+= irq-hip04.o
+diff --git a/drivers/irqchip/irq-gs201-vgpio2ap.c b/drivers/irqchip/irq-gs201-vgpio2ap.c
+new file mode 100644
+index 000000000..e02a280fc
+--- /dev/null
++++ b/drivers/irqchip/irq-gs201-vgpio2ap.c
+@@ -0,0 +1,164 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Google gs201 VGPIO2AP interrupt combiner
++ *
++ * The APM firmware forwards "virtual GPIO" events (e.g. the S2MPG12/S2MPG13
++ * PMIC I3C in-band interrupts it receives) to the application processor
++ * through the INTC0 block of SYSREG_VGPIO2AP. Up to 32 sources are combined
++ * into one level-high GIC SPI.
++ *
++ *   IEN_SET (+0x08): write 1 to enable a source, reads the enable mask
++ *   IEN_CLR (+0x0c): write 1 to disable a source, reads the enable mask
++ *   IPEND   (+0x10): latched pending sources, write 1 to clear
++ *
++ * A pending bit re-latches while its source is still asserted, so it is only
++ * cleared once the consumer has handled (and thereby dropped) the source,
++ * i.e. when the line is unmasked again.
++ */
++
++#include <linux/bits.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/irq.h>
++#include <linux/irqchip/chained_irq.h>
++#include <linux/irqdomain.h>
++#include <linux/mod_devicetable.h>
++#include <linux/platform_device.h>
++
++#define VGPIO2AP_IEN_SET	0x08
++#define VGPIO2AP_IEN_CLR	0x0c
++#define VGPIO2AP_IPEND		0x10
++
++#define VGPIO2AP_NR_IRQS	32
++
++struct gs201_vgpio2ap {
++	void __iomem *base;
++	struct irq_domain *domain;
++};
++
++static void gs201_vgpio2ap_mask(struct irq_data *d)
++{
++	struct gs201_vgpio2ap *vg = irq_data_get_irq_chip_data(d);
++
++	writel(BIT(irqd_to_hwirq(d)), vg->base + VGPIO2AP_IEN_CLR);
++}
++
++/*
++ * The enable bit only controls whether a source is latched in IPEND; the parent
++ * interrupt stays asserted for as long as IPEND is set. So the latch has to be
++ * dropped right after masking. Nothing is lost: a source that is still active
++ * (or became active meanwhile) is latched again on unmask.
++ */
++static void gs201_vgpio2ap_ack(struct irq_data *d)
++{
++	struct gs201_vgpio2ap *vg = irq_data_get_irq_chip_data(d);
++
++	writel(BIT(irqd_to_hwirq(d)), vg->base + VGPIO2AP_IPEND);
++}
++
++static void gs201_vgpio2ap_unmask(struct irq_data *d)
++{
++	struct gs201_vgpio2ap *vg = irq_data_get_irq_chip_data(d);
++
++	writel(BIT(irqd_to_hwirq(d)), vg->base + VGPIO2AP_IEN_SET);
++}
++
++static int gs201_vgpio2ap_set_type(struct irq_data *d, unsigned int type)
++{
++	/* the APM raises its sources as levels, nothing to configure */
++	return type == IRQ_TYPE_LEVEL_HIGH ? 0 : -EINVAL;
++}
++
++static struct irq_chip gs201_vgpio2ap_chip = {
++	.name		= "vgpio2ap",
++	.irq_ack	= gs201_vgpio2ap_ack,
++	.irq_mask	= gs201_vgpio2ap_mask,
++	.irq_unmask	= gs201_vgpio2ap_unmask,
++	.irq_set_type	= gs201_vgpio2ap_set_type,
++	.flags		= IRQCHIP_SKIP_SET_WAKE,
++};
++
++static void gs201_vgpio2ap_handler(struct irq_desc *desc)
++{
++	struct gs201_vgpio2ap *vg = irq_desc_get_handler_data(desc);
++	struct irq_chip *chip = irq_desc_get_chip(desc);
++	unsigned long pending;
++	unsigned int hwirq;
++
++	chained_irq_enter(chip, desc);
++
++	pending = readl(vg->base + VGPIO2AP_IPEND) &
++		  readl(vg->base + VGPIO2AP_IEN_SET);
++	if (!pending)
++		handle_bad_irq(desc);
++
++	for_each_set_bit(hwirq, &pending, VGPIO2AP_NR_IRQS)
++		generic_handle_domain_irq(vg->domain, hwirq);
++
++	chained_irq_exit(chip, desc);
++}
++
++static int gs201_vgpio2ap_map(struct irq_domain *d, unsigned int virq,
++			      irq_hw_number_t hw)
++{
++	irq_set_chip_data(virq, d->host_data);
++	irq_set_chip_and_handler(virq, &gs201_vgpio2ap_chip, handle_level_irq);
++	irq_set_noprobe(virq);
++
++	return 0;
++}
++
++static const struct irq_domain_ops gs201_vgpio2ap_domain_ops = {
++	.map	= gs201_vgpio2ap_map,
++	.xlate	= irq_domain_xlate_twocell,
++};
++
++static int gs201_vgpio2ap_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct gs201_vgpio2ap *vg;
++	int parent;
++
++	vg = devm_kzalloc(dev, sizeof(*vg), GFP_KERNEL);
++	if (!vg)
++		return -ENOMEM;
++
++	vg->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(vg->base))
++		return PTR_ERR(vg->base);
++
++	parent = platform_get_irq(pdev, 0);
++	if (parent < 0)
++		return parent;
++
++	/*
++	 * Mask everything until a consumer requests its line. The firmware
++	 * leaves all sources enabled, so drop what it latched as well.
++	 */
++	writel(GENMASK(VGPIO2AP_NR_IRQS - 1, 0), vg->base + VGPIO2AP_IEN_CLR);
++	writel(GENMASK(VGPIO2AP_NR_IRQS - 1, 0), vg->base + VGPIO2AP_IPEND);
++
++	vg->domain = irq_domain_create_linear(dev_fwnode(dev), VGPIO2AP_NR_IRQS,
++					      &gs201_vgpio2ap_domain_ops, vg);
++	if (!vg->domain)
++		return -ENOMEM;
++
++	irq_set_chained_handler_and_data(parent, gs201_vgpio2ap_handler, vg);
++
++	return 0;
++}
++
++static const struct of_device_id gs201_vgpio2ap_of_match[] = {
++	{ .compatible = "google,gs201-vgpio2ap" },
++	{ /* sentinel */ }
++};
++
++static struct platform_driver gs201_vgpio2ap_driver = {
++	.probe = gs201_vgpio2ap_probe,
++	.driver = {
++		.name = "gs201-vgpio2ap",
++		.of_match_table = gs201_vgpio2ap_of_match,
++		.suppress_bind_attrs = true,
++	},
++};
++builtin_platform_driver(gs201_vgpio2ap_driver);
+diff --git a/drivers/mfd/sec-acpm.c b/drivers/mfd/sec-acpm.c
+index f5e5990f5..cb0e1cefe 100644
+--- a/drivers/mfd/sec-acpm.c
++++ b/drivers/mfd/sec-acpm.c
+@@ -14,6 +14,8 @@
+ #include <linux/mfd/samsung/rtc.h>
+ #include <linux/mfd/samsung/s2mpg10.h>
+ #include <linux/mfd/samsung/s2mpg11.h>
++#include <linux/mfd/samsung/s2mpg12.h>
++#include <linux/mfd/samsung/s2mpg13.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -365,6 +367,154 @@ static const struct regmap_config s2mpg11_regmap_config_meter = {
+ 	.cache_type = REGCACHE_FLAT,
+ };
+ 
++static const struct regmap_range s2mpg12_common_registers[] = {
++	regmap_reg_range(0x00, 0x10), /* VGPIO, I3C, IBI, CHIPID, IBIM */
++};
++
++static const struct regmap_range s2mpg12_common_ro_registers[] = {
++	regmap_reg_range(0x05, 0x0b), /* IBIx, CHIPID */
++	regmap_reg_range(0x0e, 0x0e), /* I3C_STA */
++};
++
++static const struct regmap_range s2mpg12_common_nonvolatile_registers[] = {
++	regmap_reg_range(0x0b, 0x0b), /* CHIPID */
++};
++
++static const struct regmap_access_table s2mpg12_common_wr_table = {
++	.yes_ranges = s2mpg12_common_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_common_registers),
++	.no_ranges = s2mpg12_common_ro_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg12_common_ro_registers),
++};
++
++static const struct regmap_access_table s2mpg12_common_rd_table = {
++	.yes_ranges = s2mpg12_common_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_common_registers),
++};
++
++static const struct regmap_access_table s2mpg12_common_volatile_table = {
++	.no_ranges = s2mpg12_common_nonvolatile_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg12_common_nonvolatile_registers),
++};
++
++static const struct regmap_config s2mpg12_regmap_config_common = {
++	.name = "common",
++	.reg_bits = ACPM_ADDR_BITS,
++	.val_bits = 8,
++	.max_register = S2MPG12_COMMON_IBIM2,
++	.wr_table = &s2mpg12_common_wr_table,
++	.rd_table = &s2mpg12_common_rd_table,
++	.volatile_table = &s2mpg12_common_volatile_table,
++	.cache_type = REGCACHE_MAPLE,
++};
++
++static const struct regmap_range s2mpg12_pmic_registers[] = {
++	regmap_reg_range(0x00, 0xec), /* All PMIC registers */
++};
++
++static const struct regmap_range s2mpg12_pmic_ro_registers[] = {
++	regmap_reg_range(0x00, 0x04), /* INTx */
++	regmap_reg_range(0x0a, 0x0e), /* STATUSx PWRONSRC OFFSRCx */
++};
++
++static const struct regmap_range s2mpg12_pmic_nonvolatile_registers[] = {
++	regmap_reg_range(0x05, 0x09), /* INTxM */
++};
++
++static const struct regmap_range s2mpg12_pmic_precious_registers[] = {
++	regmap_reg_range(0x00, 0x04), /* INTx */
++};
++
++static const struct regmap_access_table s2mpg12_pmic_wr_table = {
++	.yes_ranges = s2mpg12_pmic_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_pmic_registers),
++	.no_ranges = s2mpg12_pmic_ro_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg12_pmic_ro_registers),
++};
++
++static const struct regmap_access_table s2mpg12_pmic_rd_table = {
++	.yes_ranges = s2mpg12_pmic_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_pmic_registers),
++};
++
++static const struct regmap_access_table s2mpg12_pmic_volatile_table = {
++	.no_ranges = s2mpg12_pmic_nonvolatile_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg12_pmic_nonvolatile_registers),
++};
++
++static const struct regmap_access_table s2mpg12_pmic_precious_table = {
++	.yes_ranges = s2mpg12_pmic_precious_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg12_pmic_precious_registers),
++};
++
++/*
++ * No raw defaults: reading the whole block at init would also read (and so
++ * clear) the INTx registers. The cache fills on first access instead.
++ */
++static const struct regmap_config s2mpg12_regmap_config_pmic = {
++	.name = "pmic",
++	.reg_bits = ACPM_ADDR_BITS,
++	.val_bits = 8,
++	.max_register = S2MPG12_PMIC_SW_RESET,
++	.wr_table = &s2mpg12_pmic_wr_table,
++	.rd_table = &s2mpg12_pmic_rd_table,
++	.volatile_table = &s2mpg12_pmic_volatile_table,
++	.precious_table = &s2mpg12_pmic_precious_table,
++	.cache_type = REGCACHE_MAPLE,
++};
++
++static const struct regmap_range s2mpg13_pmic_registers[] = {
++	regmap_reg_range(0x00, 0xc1), /* All PMIC registers */
++};
++
++static const struct regmap_range s2mpg13_pmic_ro_registers[] = {
++	regmap_reg_range(0x00, 0x03), /* INTx */
++	regmap_reg_range(0x0a, 0x0a), /* OFFSRC */
++};
++
++static const struct regmap_range s2mpg13_pmic_nonvolatile_registers[] = {
++	regmap_reg_range(0x04, 0x07), /* INTxM */
++};
++
++static const struct regmap_range s2mpg13_pmic_precious_registers[] = {
++	regmap_reg_range(0x00, 0x03), /* INTx */
++};
++
++static const struct regmap_access_table s2mpg13_pmic_wr_table = {
++	.yes_ranges = s2mpg13_pmic_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg13_pmic_registers),
++	.no_ranges = s2mpg13_pmic_ro_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg13_pmic_ro_registers),
++};
++
++static const struct regmap_access_table s2mpg13_pmic_rd_table = {
++	.yes_ranges = s2mpg13_pmic_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg13_pmic_registers),
++};
++
++static const struct regmap_access_table s2mpg13_pmic_volatile_table = {
++	.no_ranges = s2mpg13_pmic_nonvolatile_registers,
++	.n_no_ranges = ARRAY_SIZE(s2mpg13_pmic_nonvolatile_registers),
++};
++
++static const struct regmap_access_table s2mpg13_pmic_precious_table = {
++	.yes_ranges = s2mpg13_pmic_precious_registers,
++	.n_yes_ranges = ARRAY_SIZE(s2mpg13_pmic_precious_registers),
++};
++
++/* No raw defaults, for the same reason as on S2MPG12. */
++static const struct regmap_config s2mpg13_regmap_config_pmic = {
++	.name = "pmic",
++	.reg_bits = ACPM_ADDR_BITS,
++	.val_bits = 8,
++	.max_register = S2MPG13_PMIC_L26S_CTRL2,
++	.wr_table = &s2mpg13_pmic_wr_table,
++	.rd_table = &s2mpg13_pmic_rd_table,
++	.volatile_table = &s2mpg13_pmic_volatile_table,
++	.precious_table = &s2mpg13_pmic_precious_table,
++	.cache_type = REGCACHE_MAPLE,
++};
++
+ struct sec_pmic_acpm_shared_bus_context {
+ 	struct acpm_handle *acpm;
+ 	unsigned int acpm_chan_id;
+@@ -491,10 +641,6 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+ 	if (IS_ERR(acpm))
+ 		return dev_err_probe(dev, PTR_ERR(acpm), "failed to get acpm\n");
+ 
+-	irq = platform_get_irq(pdev, 0);
+-	if (irq < 0)
+-		return irq;
+-
+ 	shared_ctx = devm_kzalloc_obj(dev, *shared_ctx);
+ 	if (!shared_ctx)
+ 		return -ENOMEM;
+@@ -503,6 +649,15 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+ 	shared_ctx->acpm_chan_id = pdata->acpm_chan_id;
+ 	shared_ctx->speedy_channel = pdata->speedy_channel;
+ 
++	/* The S2MPG13 has no interrupt of its own: S2MPG12 forwards its events. */
++	if (pdata->device_type == S2MPG13) {
++		irq = 0;
++	} else {
++		irq = platform_get_irq(pdev, 0);
++		if (irq < 0)
++			return irq;
++	}
++
+ 	regmap_common = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_COMMON,
+ 						  pdata->regmap_cfg_common, true);
+ 	if (IS_ERR(regmap_common))
+@@ -520,10 +675,13 @@ static int sec_pmic_acpm_probe(struct platform_device *pdev)
+ 			return PTR_ERR(regmap);
+ 	}
+ 
+-	regmap = sec_pmic_acpm_regmap_init(dev, shared_ctx, SEC_PMIC_ACPM_ACCESSTYPE_METER,
+-					   pdata->regmap_cfg_meter, true);
+-	if (IS_ERR(regmap))
+-		return PTR_ERR(regmap);
++	if (pdata->regmap_cfg_meter) {
++		regmap = sec_pmic_acpm_regmap_init(dev, shared_ctx,
++						   SEC_PMIC_ACPM_ACCESSTYPE_METER,
++						   pdata->regmap_cfg_meter, true);
++		if (IS_ERR(regmap))
++			return PTR_ERR(regmap);
++	}
+ 
+ 	ret = sec_pmic_probe(dev, pdata->device_type, irq, regmap_pmic, NULL);
+ 	if (ret)
+@@ -550,6 +708,25 @@ static const struct sec_pmic_acpm_platform_data s2mpg10_data = {
+ 	.regmap_cfg_meter = &s2mpg10_regmap_config_meter,
+ };
+ 
++/* The S2MPG12 RTC block is register compatible with the S2MPG10 one. */
++static const struct sec_pmic_acpm_platform_data s2mpg12_data = {
++	.device_type = S2MPG12,
++	.acpm_chan_id = 2,
++	.speedy_channel = 0,
++	.regmap_cfg_common = &s2mpg12_regmap_config_common,
++	.regmap_cfg_pmic = &s2mpg12_regmap_config_pmic,
++	.regmap_cfg_rtc = &s2mpg10_regmap_config_rtc,
++};
++
++/* The common registers are laid out as on S2MPG12. */
++static const struct sec_pmic_acpm_platform_data s2mpg13_data = {
++	.device_type = S2MPG13,
++	.acpm_chan_id = 2,
++	.speedy_channel = 1,
++	.regmap_cfg_common = &s2mpg12_regmap_config_common,
++	.regmap_cfg_pmic = &s2mpg13_regmap_config_pmic,
++};
++
+ static const struct sec_pmic_acpm_platform_data s2mpg11_data = {
+ 	.device_type = S2MPG11,
+ 	.acpm_chan_id = 2,
+@@ -562,6 +739,8 @@ static const struct sec_pmic_acpm_platform_data s2mpg11_data = {
+ static const struct of_device_id sec_pmic_acpm_of_match[] = {
+ 	{ .compatible = "samsung,s2mpg10-pmic", .data = &s2mpg10_data, },
+ 	{ .compatible = "samsung,s2mpg11-pmic", .data = &s2mpg11_data, },
++	{ .compatible = "samsung,s2mpg12-pmic", .data = &s2mpg12_data, },
++	{ .compatible = "samsung,s2mpg13-pmic", .data = &s2mpg13_data, },
+ 	{ },
+ };
+ MODULE_DEVICE_TABLE(of, sec_pmic_acpm_of_match);
+diff --git a/drivers/mfd/sec-common.c b/drivers/mfd/sec-common.c
+index f8525645c..ee502af81 100644
+--- a/drivers/mfd/sec-common.c
++++ b/drivers/mfd/sec-common.c
+@@ -60,6 +60,26 @@ static const struct resource s2mps11_rtc_resources[] = {
+ 	DEFINE_RES_IRQ_NAMED(S2MPS11_IRQ_RTCA0, "alarm"),
+ };
+ 
++static const struct resource s2mpg12_rtc_resources[] = {
++	DEFINE_RES_IRQ_NAMED(S2MPG12_IRQ_RTCA0, "alarm"),
++};
++
++static const struct resource s2mpg12_pwrkey_resources[] = {
++	DEFINE_RES_IRQ_NAMED(S2MPG12_IRQ_PWRONF, "pwronf"),
++	DEFINE_RES_IRQ_NAMED(S2MPG12_IRQ_PWRONR, "pwronr"),
++};
++
++/* The S2MPG12 RTC block is register compatible with the S2MPG10 one. */
++static const struct mfd_cell s2mpg12_devs[] = {
++	MFD_CELL_NAME("s2mpg12-regulator"),
++	MFD_CELL_RES("s2mpg10-rtc", s2mpg12_rtc_resources),
++	MFD_CELL_RES("s2mpg12-pwrkey", s2mpg12_pwrkey_resources),
++};
++
++static const struct mfd_cell s2mpg13_devs[] = {
++	MFD_CELL_NAME("s2mpg13-regulator"),
++};
++
+ static const struct mfd_cell s2mps11_devs[] = {
+ 	MFD_CELL_NAME("s2mps11-regulator"),
+ 	MFD_CELL_RES("s2mps14-rtc", s2mps11_rtc_resources),
+@@ -125,6 +145,8 @@ static void sec_pmic_dump_rev(struct sec_pmic_dev *sec_pmic)
+ 	switch (sec_pmic->device_type) {
+ 	case S2MPG10:
+ 	case S2MPG11:
++	case S2MPG12:
++	case S2MPG13:
+ 		/* For s2mpg1x, the revision is in a different regmap */
+ 		return;
+ 	case S2MU005:
+@@ -247,6 +269,14 @@ int sec_pmic_probe(struct device *dev, int device_type, unsigned int irq,
+ 		sec_devs = s2mpg11_devs;
+ 		num_sec_devs = ARRAY_SIZE(s2mpg11_devs);
+ 		break;
++	case S2MPG12:
++		sec_devs = s2mpg12_devs;
++		num_sec_devs = ARRAY_SIZE(s2mpg12_devs);
++		break;
++	case S2MPG13:
++		sec_devs = s2mpg13_devs;
++		num_sec_devs = ARRAY_SIZE(s2mpg13_devs);
++		break;
+ 	case S2MPS11X:
+ 		sec_devs = s2mps11_devs;
+ 		num_sec_devs = ARRAY_SIZE(s2mps11_devs);
+diff --git a/drivers/mfd/sec-irq.c b/drivers/mfd/sec-irq.c
+index 42862807b..d4d176c70 100644
+--- a/drivers/mfd/sec-irq.c
++++ b/drivers/mfd/sec-irq.c
+@@ -12,6 +12,7 @@
+ #include <linux/mfd/samsung/irq.h>
+ #include <linux/mfd/samsung/s2mpg10.h>
+ #include <linux/mfd/samsung/s2mpg11.h>
++#include <linux/mfd/samsung/s2mpg12.h>
+ #include <linux/mfd/samsung/s2mps11.h>
+ #include <linux/mfd/samsung/s2mps14.h>
+ #include <linux/mfd/samsung/s2mpu02.h>
+@@ -87,6 +88,46 @@ static const struct regmap_irq s2mpg11_irqs[] = {
+ 	REGMAP_IRQ_REG(S2MPG11_COMMON_IRQ_UNUSED, 0, GENMASK(7, 1)),
+ };
+ 
++static const struct regmap_irq s2mpg12_irqs[] = {
++	REGMAP_IRQ_REG(S2MPG12_IRQ_PWRONF, 0, S2MPG12_IRQ_PWRONF_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_PWRONR, 0, S2MPG12_IRQ_PWRONR_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_JIGONBF, 0, S2MPG12_IRQ_JIGONBF_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_JIGONBR, 0, S2MPG12_IRQ_JIGONBR_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_ACOKBF, 0, S2MPG12_IRQ_ACOKBF_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_ACOKBR, 0, S2MPG12_IRQ_ACOKBR_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_PWRON1S, 0, S2MPG12_IRQ_PWRON1S_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_MRB, 0, S2MPG12_IRQ_MRB_MASK),
++
++	REGMAP_IRQ_REG(S2MPG12_IRQ_RTC60S, 1, S2MPG12_IRQ_RTC60S_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_RTCA1, 1, S2MPG12_IRQ_RTCA1_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_RTCA0, 1, S2MPG12_IRQ_RTCA0_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_RTC1S, 1, S2MPG12_IRQ_RTC1S_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WTSR_COLDRST, 1, S2MPG12_IRQ_WTSR_COLDRST_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WTSR, 1, S2MPG12_IRQ_WTSR_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WRST, 1, S2MPG12_IRQ_WRST_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_SMPL, 1, S2MPG12_IRQ_SMPL_MASK),
++
++	REGMAP_IRQ_REG(S2MPG12_IRQ_120C, 2, S2MPG12_IRQ_INT120C_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_140C, 2, S2MPG12_IRQ_INT140C_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_TSD, 2, S2MPG12_IRQ_TSD_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_SCL_SOFTRST, 2, S2MPG12_IRQ_SCL_SOFTRST_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WLWP_ACC, 2, S2MPG12_IRQ_WLWP_ACC_MASK),
++
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B1M, 3, S2MPG12_IRQ_OCP_B1M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B2M, 3, S2MPG12_IRQ_OCP_B2M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B3M, 3, S2MPG12_IRQ_OCP_B3M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B4M, 3, S2MPG12_IRQ_OCP_B4M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B5M, 3, S2MPG12_IRQ_OCP_B5M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B6M, 3, S2MPG12_IRQ_OCP_B6M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B7M, 3, S2MPG12_IRQ_OCP_B7M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B8M, 3, S2MPG12_IRQ_OCP_B8M_MASK),
++
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B9M, 4, S2MPG12_IRQ_OCP_B9M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_OCP_B10M, 4, S2MPG12_IRQ_OCP_B10M_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_SMPL_TIMEOUT, 4, S2MPG12_IRQ_SMPL_TIMEOUT_MASK),
++	REGMAP_IRQ_REG(S2MPG12_IRQ_WTSR_TIMEOUT, 4, S2MPG12_IRQ_WTSR_TIMEOUT_MASK),
++};
++
+ static const struct regmap_irq s2mpg11_pmic_irqs[] = {
+ 	REGMAP_IRQ_REG(S2MPG11_IRQ_PWRONF, 0, S2MPG11_IRQ_PWRONF_MASK),
+ 	REGMAP_IRQ_REG(S2MPG11_IRQ_PWRONR, 0, S2MPG11_IRQ_PWRONR_MASK),
+@@ -325,6 +366,20 @@ static const struct regmap_irq_chip s2mpg10_irq_chip_pmic = {
+ 	.num_irqs = ARRAY_SIZE(s2mpg10_pmic_irqs),
+ };
+ 
++/*
++ * Unlike S2MPG10/11 there is no COMMON INT/INT_MASK level: the APM forwards
++ * the main PMIC in-band interrupt on its own parent line, so the PMIC INTx
++ * registers are the top level.
++ */
++static const struct regmap_irq_chip s2mpg12_irq_chip = {
++	.name = "s2mpg12",
++	.status_base = S2MPG12_PMIC_INT1,
++	.mask_base = S2MPG12_PMIC_INT1M,
++	.num_regs = 5,
++	.irqs = s2mpg12_irqs,
++	.num_irqs = ARRAY_SIZE(s2mpg12_irqs),
++};
++
+ static const struct regmap_irq_chip s2mpg11_irq_chip = {
+ 	.name = "s2mpg11",
+ 	.status_base = S2MPG11_COMMON_INT,
+@@ -487,6 +542,7 @@ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
+ 		sec_irq_chip = &s5m8767_irq_chip;
+ 		break;
+ 	case S2DOS05:
++	case S2MPG13:
+ 		return NULL;
+ 	case S2MPA01:
+ 		sec_irq_chip = &s2mps14_irq_chip;
+@@ -494,6 +550,9 @@ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
+ 	case S2MPG10:
+ 	case S2MPG11:
+ 		return sec_irq_init_s2mpg1x(sec_pmic);
++	case S2MPG12:
++		sec_irq_chip = &s2mpg12_irq_chip;
++		break;
+ 	case S2MPS11X:
+ 		sec_irq_chip = &s2mps11_irq_chip;
+ 		break;
+diff --git a/drivers/phy/samsung/Kconfig b/drivers/phy/samsung/Kconfig
+index b7ab40290..a4ca29d4a 100644
+--- a/drivers/phy/samsung/Kconfig
++++ b/drivers/phy/samsung/Kconfig
+@@ -29,6 +29,19 @@ config PHY_EXYNOS_PCIE
+ 	  Enable PCIe PHY support for Exynos SoC series.
+ 	  This driver provides PHY interface for Exynos PCIe controller.
+ 
++config PHY_GS101_MIPI_DPHY
++	tristate "Google gs101/gs201 MIPI D-PHY driver"
++	depends on ARCH_EXYNOS || COMPILE_TEST
++	depends on HAS_IOMEM && COMMON_CLK
++	depends on OF
++	select GENERIC_PHY
++	select GENERIC_PHY_MIPI_DPHY
++	select MFD_SYSCON
++	help
++	  Enable this to support the MIPI D-PHY between the DSI host and the
++	  panel on the Google gs101/gs201 (Tensor) SoCs. The DSI host driver
++	  needs it to turn the link to the panel off and on.
++
+ config PHY_SAMSUNG_UFS
+ 	tristate "Exynos SoC series UFS PHY driver"
+ 	depends on OF && (ARCH_EXYNOS || COMPILE_TEST)
+diff --git a/drivers/phy/samsung/Makefile b/drivers/phy/samsung/Makefile
+index 342682638..fc3b10068 100644
+--- a/drivers/phy/samsung/Makefile
++++ b/drivers/phy/samsung/Makefile
+@@ -2,6 +2,7 @@
+ obj-$(CONFIG_PHY_EXYNOS_DP_VIDEO)	+= phy-exynos-dp-video.o
+ obj-$(CONFIG_PHY_EXYNOS_MIPI_VIDEO)	+= phy-exynos-mipi-video.o
+ obj-$(CONFIG_PHY_EXYNOS_PCIE)		+= phy-exynos-pcie.o
++obj-$(CONFIG_PHY_GS101_MIPI_DPHY)	+= phy-gs101-mipi-dphy.o
+ obj-$(CONFIG_PHY_SAMSUNG_UFS)		+= phy-exynos-ufs.o
+ phy-exynos-ufs-y			+= phy-gs101-ufs.o
+ phy-exynos-ufs-y			+= phy-samsung-ufs.o
+diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+index 73fad5709..62d2bf27b 100644
+--- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
++++ b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+@@ -489,6 +489,7 @@ struct exynos5_usbdrd_phy_drvdata {
+ 	u32 pmu_offset_usbdrd0_phy;
+ 	u32 pmu_offset_usbdrd0_phy_ss;
+ 	u32 pmu_offset_usbdrd1_phy;
++	bool keep_pma_on;
+ };
+ 
+ /**
+@@ -1524,7 +1525,14 @@ exynos5_usbdrd_usb_v3p1_pipe_override(struct exynos5_usbdrd_phy *phy_drd)
+ 	reg |= LINKCTRL_FORCE_PIPE_EN | LINKCTRL_FORCE_RXELECIDLE;
+ 	writel(reg, regs_base + EXYNOS850_DRD_LINKCTRL);
+ 
+-	/* PMA disable */
++	/*
++	 * PMA disable. Not on SoCs where the USB 2.0 link stops working with the
++	 * combo PHY PMA in low power (gs201: the vendor driver only does this
++	 * when the PHY has no SuperSpeed capability).
++	 */
++	if (phy_drd->drv_data->keep_pma_on)
++		return;
++
+ 	reg = readl(regs_base + EXYNOS850_DRD_SECPMACTL);
+ 	reg |= SECPMACTL_PMA_LOW_PWR;
+ 	writel(reg, regs_base + EXYNOS850_DRD_SECPMACTL);
+@@ -2919,10 +2927,29 @@ static const struct exynos5_usbdrd_phy_drvdata gs101_usbd31rd_phy = {
+ 	.n_regulators			= ARRAY_SIZE(gs101_regulator_names),
+ };
+ 
++static const struct exynos5_usbdrd_phy_drvdata gs201_usbd31rd_phy = {
++	.phy_cfg			= phy_cfg_gs101,
++	.n_phy_cfg			= ARRAY_SIZE(phy_cfg_gs101),
++	.phy_tunes			= gs101_tunes,
++	.phy_ops			= &gs101_usbdrd_phy_ops,
++	.pmu_offset_usbdrd0_phy		= GS101_PHY_CTRL_USB20,
++	.pmu_offset_usbdrd0_phy_ss	= GS101_PHY_CTRL_USBDP,
++	.clk_names			= gs101_clk_names,
++	.n_clks				= ARRAY_SIZE(gs101_clk_names),
++	.core_clk_names			= exynos5_core_clk_names,
++	.n_core_clks			= ARRAY_SIZE(exynos5_core_clk_names),
++	.regulator_names		= gs101_regulator_names,
++	.n_regulators			= ARRAY_SIZE(gs101_regulator_names),
++	.keep_pma_on			= true,
++};
++
+ static const struct of_device_id exynos5_usbdrd_phy_of_match[] = {
+ 	{
+ 		.compatible = "google,gs101-usb31drd-phy",
+ 		.data = &gs101_usbd31rd_phy
++	}, {
++		.compatible = "google,gs201-usb31drd-phy",
++		.data = &gs201_usbd31rd_phy
+ 	}, {
+ 		.compatible = "samsung,exynos2200-usb32drd-phy",
+ 		.data = &exynos2200_usb32drd_phy,
+diff --git a/drivers/phy/samsung/phy-gs101-ufs.c b/drivers/phy/samsung/phy-gs101-ufs.c
+index a15e1f453..62316dcff 100644
+--- a/drivers/phy/samsung/phy-gs101-ufs.c
++++ b/drivers/phy/samsung/phy-gs101-ufs.c
+@@ -95,6 +95,80 @@ static const struct samsung_ufs_phy_cfg tensor_gs101_pre_init_cfg[] = {
+ 	END_UFS_PHY_CFG,
+ };
+ 
++/*
++ * gs201: the gs101 sequence, preceded by the PLL setting for the 38.4 MHz
++ * reference clock (PMA common register 0xA4 = 0x22). The PHY reset value
++ * (0x11) is for 26 MHz, with it the CDR never locks in HS mode.
++ */
++static const struct samsung_ufs_phy_cfg tensor_gs201_pre_init_cfg[] = {
++	PHY_COMN_REG_CFG(0x29, 0x22, PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x43, 0x10,  PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x3C, 0x14,  PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x46, 0x48,  PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x200, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x201, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x202, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x203, 0x0a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x204, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x205, 0x11, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x207, 0x0c, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2E1, 0xc0, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x22D, 0xb8, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x234, 0x60, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x238, 0x13, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x239, 0x48, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23A, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23B, 0x25, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23C, 0x2a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23D, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23E, 0x13, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x23F, 0x13, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x240, 0x4a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x243, 0x40, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x244, 0x02, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x25D, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x25E, 0x3f, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x25F, 0xff, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x273, 0x33, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x274, 0x50, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x284, 0x02, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x285, 0x02, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2A2, 0x04, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x25D, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2FA, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x286, 0x03, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x287, 0x03, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x288, 0x03, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x289, 0x03, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B3, 0x04, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B6, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B7, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B8, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2B9, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2BA, 0x0b, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2BB, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2BC, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2BD, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x29E, 0x06, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2E4, 0x1a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2ED, 0x25, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x269, 0x1a, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x2F4, 0x2f, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34B, 0x01, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34C, 0x23, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34D, 0x23, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34E, 0x45, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x34F, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x350, 0x31, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x351, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x352, 0x02, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x353, 0x00, PWR_MODE_ANY),
++	PHY_TRSV_REG_CFG_GS101(0x354, 0x01, PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x43, 0x18, PWR_MODE_ANY),
++	PHY_COMN_REG_CFG(0x43, 0x00, PWR_MODE_ANY),
++	END_UFS_PHY_CFG,
++};
++
+ static const struct samsung_ufs_phy_cfg tensor_gs101_pre_pwr_hs_config[] = {
+ 	PHY_TRSV_REG_CFG_GS101(0x369, 0x11, PWR_MODE_ANY),
+ 	PHY_TRSV_REG_CFG_GS101(0x246, 0x03, PWR_MODE_ANY),
+@@ -208,3 +282,23 @@ const struct samsung_ufs_phy_drvdata tensor_gs101_ufs_phy = {
+ 	.wait_for_cal = gs101_phy_wait_for_calibration,
+ 	.wait_for_cdr = gs101_phy_wait_for_cdr_lock,
+ };
++
++static const struct samsung_ufs_phy_cfg *tensor_gs201_ufs_phy_cfgs[CFG_TAG_MAX] = {
++	[CFG_PRE_INIT]		= tensor_gs201_pre_init_cfg,
++	[CFG_PRE_PWR_HS]	= tensor_gs101_pre_pwr_hs_config,
++	[CFG_POST_PWR_HS]	= tensor_gs101_post_pwr_hs_config,
++};
++
++const struct samsung_ufs_phy_drvdata tensor_gs201_ufs_phy = {
++	.cfgs = tensor_gs201_ufs_phy_cfgs,
++	.cfgs_hibern8 = tensor_gs101_hibern8_cfgs,
++	.isol = {
++		.offset = TENSOR_GS101_PHY_CTRL,
++		.mask = TENSOR_GS101_PHY_CTRL_MASK,
++		.en = TENSOR_GS101_PHY_CTRL_EN,
++	},
++	.clk_list = tensor_gs101_ufs_phy_clks,
++	.num_clks = ARRAY_SIZE(tensor_gs101_ufs_phy_clks),
++	.wait_for_cal = gs101_phy_wait_for_calibration,
++	.wait_for_cdr = gs101_phy_wait_for_cdr_lock,
++};
+diff --git a/drivers/phy/samsung/phy-samsung-ufs.c b/drivers/phy/samsung/phy-samsung-ufs.c
+index 56c2fa53b..eb614542e 100644
+--- a/drivers/phy/samsung/phy-samsung-ufs.c
++++ b/drivers/phy/samsung/phy-samsung-ufs.c
+@@ -354,6 +354,9 @@ static int samsung_ufs_phy_probe(struct platform_device *pdev)
+ 
+ static const struct of_device_id samsung_ufs_phy_match[] = {
+ 	{
++		.compatible = "google,gs201-ufs-phy",
++		.data = &tensor_gs201_ufs_phy,
++	}, {
+ 		.compatible = "google,gs101-ufs-phy",
+ 		.data = &tensor_gs101_ufs_phy,
+ 	}, {
+diff --git a/drivers/phy/samsung/phy-samsung-ufs.h b/drivers/phy/samsung/phy-samsung-ufs.h
+index f2c2e744e..29ad14045 100644
+--- a/drivers/phy/samsung/phy-samsung-ufs.h
++++ b/drivers/phy/samsung/phy-samsung-ufs.h
+@@ -159,5 +159,6 @@ extern const struct samsung_ufs_phy_drvdata exynosautov9_ufs_phy;
+ extern const struct samsung_ufs_phy_drvdata exynosautov920_ufs_phy;
+ extern const struct samsung_ufs_phy_drvdata fsd_ufs_phy;
+ extern const struct samsung_ufs_phy_drvdata tensor_gs101_ufs_phy;
++extern const struct samsung_ufs_phy_drvdata tensor_gs201_ufs_phy;
+ 
+ #endif /* _PHY_SAMSUNG_UFS_ */
+diff --git a/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c b/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
+index 1aa977d2a..e75fa5f0d 100644
+--- a/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
++++ b/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
+@@ -2232,6 +2232,163 @@ const struct samsung_pinctrl_of_match_data gs101_of_data __initconst = {
+ 	.num_ctrl	= ARRAY_SIZE(gs101_pin_ctrl),
+ };
+ 
++/* pin banks of gs201 pin-controller (ALIVE) */
++static const struct samsung_pin_bank_data gs201_pin_alive[] = {
++	GS101_PIN_BANK_EINTW(8, 0x0, "gpa0", 0x00, 0x00),
++	GS101_PIN_BANK_EINTW(7, 0x20, "gpa1", 0x04, 0x08),
++	GS101_PIN_BANK_EINTW(4, 0x40, "gpa2", 0x08, 0x10),
++	GS101_PIN_BANK_EINTW(4, 0x60, "gpa3", 0x0c, 0x14),
++	GS101_PIN_BANK_EINTW(4, 0x80, "gpa4", 0x10, 0x18),
++	GS101_PIN_BANK_EINTW(7, 0xa0, "gpa5", 0x14, 0x1c),
++	GS101_PIN_BANK_EINTW(8, 0xc0, "gpa9", 0x18, 0x24),
++	GS101_PIN_BANK_EINTW(2, 0xe0, "gpa10", 0x1c, 0x2c),
++};
++
++/* pin banks of gs201 pin-controller (FAR_ALIVE) */
++static const struct samsung_pin_bank_data gs201_pin_far_alive[] = {
++	GS101_PIN_BANK_EINTW(8, 0x0, "gpa6", 0x00, 0x00),
++	GS101_PIN_BANK_EINTW(4, 0x20, "gpa7", 0x04, 0x08),
++	GS101_PIN_BANK_EINTW(8, 0x40, "gpa8", 0x08, 0x0c),
++	GS101_PIN_BANK_EINTW(2, 0x60, "gpa11", 0x0c, 0x14),
++};
++
++/* pin banks of gs201 pin-controller (GSACORE) */
++static const struct samsung_pin_bank_data gs201_pin_gsacore[] = {
++	GS101_PIN_BANK_EINTG(2, 0x0, "gps0", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(8, 0x20, "gps1", 0x04, 0x04),
++	GS101_PIN_BANK_EINTG(3, 0x40, "gps2", 0x08, 0x0c),
++};
++
++/* pin banks of gs201 pin-controller (GSACTRL) */
++static const struct samsung_pin_bank_data gs201_pin_gsactrl[] = {
++	GS101_PIN_BANK_EINTW(6, 0x0, "gps3", 0x00, 0x00),
++};
++
++/* pin banks of gs201 pin-controller (PERIC0) */
++static const struct samsung_pin_bank_data gs201_pin_peric0[] = {
++	GS101_PIN_BANK_EINTG(5, 0x0, "gpp0", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(4, 0x20, "gpp1", 0x04, 0x08),
++	GS101_PIN_BANK_EINTG(4, 0x40, "gpp2", 0x08, 0x0c),
++	GS101_PIN_BANK_EINTG(2, 0x60, "gpp3", 0x0c, 0x10),
++	GS101_PIN_BANK_EINTG(4, 0x80, "gpp4", 0x10, 0x14),
++	GS101_PIN_BANK_EINTG(2, 0xa0, "gpp5", 0x14, 0x18),
++	GS101_PIN_BANK_EINTG(4, 0xc0, "gpp6", 0x18, 0x1c),
++	GS101_PIN_BANK_EINTG(2, 0xe0, "gpp7", 0x1c, 0x20),
++	GS101_PIN_BANK_EINTG(4, 0x100, "gpp8", 0x20, 0x24),
++	GS101_PIN_BANK_EINTG(2, 0x120, "gpp9", 0x24, 0x28),
++	GS101_PIN_BANK_EINTG(4, 0x140, "gpp10", 0x28, 0x2c),
++	GS101_PIN_BANK_EINTG(2, 0x160, "gpp11", 0x2c, 0x30),
++	GS101_PIN_BANK_EINTG(4, 0x180, "gpp12", 0x30, 0x34),
++	GS101_PIN_BANK_EINTG(2, 0x1a0, "gpp13", 0x34, 0x38),
++	GS101_PIN_BANK_EINTG(4, 0x1c0, "gpp14", 0x38, 0x3c),
++	GS101_PIN_BANK_EINTG(2, 0x1e0, "gpp15", 0x3c, 0x40),
++	GS101_PIN_BANK_EINTG(4, 0x200, "gpp16", 0x40, 0x44),
++	GS101_PIN_BANK_EINTG(2, 0x220, "gpp17", 0x44, 0x48),
++	GS101_PIN_BANK_EINTG(4, 0x240, "gpp18", 0x48, 0x4c),
++	GS101_PIN_BANK_EINTG(5, 0x260, "gpp19", 0x4c, 0x50),
++};
++
++/* pin banks of gs201 pin-controller (PERIC1) */
++static const struct samsung_pin_bank_data gs201_pin_peric1[] = {
++	GS101_PIN_BANK_EINTG(8, 0x0, "gpp20", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(4, 0x20, "gpp21", 0x04, 0x08),
++	GS101_PIN_BANK_EINTG(2, 0x40, "gpp22", 0x08, 0x0c),
++	GS101_PIN_BANK_EINTG(8, 0x60, "gpp23", 0x0c, 0x10),
++	GS101_PIN_BANK_EINTG(4, 0x80, "gpp24", 0x10, 0x18),
++	GS101_PIN_BANK_EINTG(4, 0xa0, "gpp25", 0x14, 0x1c),
++	GS101_PIN_BANK_EINTG(5, 0xc0, "gpp26", 0x18, 0x20),
++	GS101_PIN_BANK_EINTG(4, 0xe0, "gpp27", 0x1c, 0x28),
++};
++
++/* pin banks of gs201 pin-controller (HSI1) */
++static const struct samsung_pin_bank_data gs201_pin_hsi1[] = {
++	GS101_PIN_BANK_EINTG(6, 0x0, "gph0", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(7, 0x20, "gph1", 0x04, 0x08),
++};
++
++/* pin banks of gs201 pin-controller (HSI2) */
++static const struct samsung_pin_bank_data gs201_pin_hsi2[] = {
++	GS101_PIN_BANK_EINTG(6, 0x0, "gph2", 0x00, 0x00),
++	GS101_PIN_BANK_EINTG(6, 0x20, "gph4", 0x04, 0x08),
++};
++
++/* pin banks of gs201 pin-controller (HSI2UFS) */
++static const struct samsung_pin_bank_data gs201_pin_hsi2ufs[] = {
++	GS101_PIN_BANK_EINTG(2, 0x0, "gph3", 0x00, 0x00),
++};
++
++/*
++ * Same controller order as gs101 (pinctrl0..7 aliases), plus HSI2UFS which
++ * holds gph3 (on gs101 part of HSI2).
++ */
++static const struct samsung_pin_ctrl gs201_pin_ctrl[] __initconst = {
++	{
++		/* pin banks of gs201 pin-controller (ALIVE) */
++		.pin_banks	= gs201_pin_alive,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_alive),
++		.eint_wkup_init = exynos_eint_wkup_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++		.retention_data = &no_retention_data,
++	}, {
++		/* pin banks of gs201 pin-controller (FAR_ALIVE) */
++		.pin_banks	= gs201_pin_far_alive,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_far_alive),
++		.eint_wkup_init = exynos_eint_wkup_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++		.retention_data = &no_retention_data,
++	}, {
++		/* pin banks of gs201 pin-controller (GSACORE) */
++		.pin_banks	= gs201_pin_gsacore,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_gsacore),
++	}, {
++		/* pin banks of gs201 pin-controller (GSACTRL) */
++		.pin_banks	= gs201_pin_gsactrl,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_gsactrl),
++	}, {
++		/* pin banks of gs201 pin-controller (PERIC0) */
++		.pin_banks	= gs201_pin_peric0,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_peric0),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	}, {
++		/* pin banks of gs201 pin-controller (PERIC1) */
++		.pin_banks	= gs201_pin_peric1,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_peric1),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	}, {
++		/* pin banks of gs201 pin-controller (HSI1) */
++		.pin_banks	= gs201_pin_hsi1,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_hsi1),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	}, {
++		/* pin banks of gs201 pin-controller (HSI2) */
++		.pin_banks	= gs201_pin_hsi2,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_hsi2),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	}, {
++		/* pin banks of gs201 pin-controller (HSI2UFS) */
++		.pin_banks	= gs201_pin_hsi2ufs,
++		.nr_banks	= ARRAY_SIZE(gs201_pin_hsi2ufs),
++		.eint_gpio_init = exynos_eint_gpio_init,
++		.suspend	= gs101_pinctrl_suspend,
++		.resume		= gs101_pinctrl_resume,
++	},
++};
++
++const struct samsung_pinctrl_of_match_data gs201_of_data __initconst = {
++	.ctrl		= gs201_pin_ctrl,
++	.num_ctrl	= ARRAY_SIZE(gs201_pin_ctrl),
++};
++
+ /* pin banks of artpec8 pin-controller (FSYS0) */
+ static const struct samsung_pin_bank_data artpec8_pin_banks0[] __initconst = {
+ 	ARTPEC_PIN_BANK_EINTG(5, 0x000, "gpf0", 0x00),
+diff --git a/drivers/pinctrl/samsung/pinctrl-samsung.c b/drivers/pinctrl/samsung/pinctrl-samsung.c
+index 646d39901..6164de835 100644
+--- a/drivers/pinctrl/samsung/pinctrl-samsung.c
++++ b/drivers/pinctrl/samsung/pinctrl-samsung.c
+@@ -1483,6 +1483,8 @@ static const struct of_device_id samsung_pinctrl_dt_match[] = {
+ 		.data = &artpec9_of_data },
+ 	{ .compatible = "google,gs101-pinctrl",
+ 		.data = &gs101_of_data },
++	{ .compatible = "google,gs201-pinctrl",
++		.data = &gs201_of_data },
+ 	{ .compatible = "samsung,exynos2200-pinctrl",
+ 		.data = &exynos2200_of_data },
+ 	{ .compatible = "samsung,exynos5433-pinctrl",
+diff --git a/drivers/pinctrl/samsung/pinctrl-samsung.h b/drivers/pinctrl/samsung/pinctrl-samsung.h
+index bb02fb49b..30dc4a614 100644
+--- a/drivers/pinctrl/samsung/pinctrl-samsung.h
++++ b/drivers/pinctrl/samsung/pinctrl-samsung.h
+@@ -406,6 +406,7 @@ extern const struct samsung_pinctrl_of_match_data exynosautov9_of_data;
+ extern const struct samsung_pinctrl_of_match_data exynosautov920_of_data;
+ extern const struct samsung_pinctrl_of_match_data fsd_of_data;
+ extern const struct samsung_pinctrl_of_match_data gs101_of_data;
++extern const struct samsung_pinctrl_of_match_data gs201_of_data;
+ extern const struct samsung_pinctrl_of_match_data s3c64xx_of_data;
+ extern const struct samsung_pinctrl_of_match_data s5pv210_of_data;
+ 
+diff --git a/drivers/regulator/s2mps11.c b/drivers/regulator/s2mps11.c
+index 3c77b59ea..cac0a0473 100644
+--- a/drivers/regulator/s2mps11.c
++++ b/drivers/regulator/s2mps11.c
+@@ -19,6 +19,8 @@
+ #include <linux/mfd/samsung/core.h>
+ #include <linux/mfd/samsung/s2mpg10.h>
+ #include <linux/mfd/samsung/s2mpg11.h>
++#include <linux/mfd/samsung/s2mpg12.h>
++#include <linux/mfd/samsung/s2mpg13.h>
+ #include <linux/mfd/samsung/s2mps11.h>
+ #include <linux/mfd/samsung/s2mps13.h>
+ #include <linux/mfd/samsung/s2mps14.h>
+@@ -2127,6 +2129,263 @@ static const struct regulator_desc s2mpu05_regulators[] = {
+ 	regulator_desc_s2mpu05_buck45(5),
+ };
+ 
++/*
++ * The S2MPG12 bucks supply the CPU clusters, memory, TPU and the LDOs. Their
++ * voltage is scaled by the ACPM firmware, so only report their state.
++ */
++static const struct regulator_ops s2mpg12_reg_buck_ops = {
++	.list_voltage		= regulator_list_voltage_linear,
++	.is_enabled		= regulator_is_enabled_regmap,
++	.get_voltage_sel	= regulator_get_voltage_sel_regmap,
++};
++
++static const struct regulator_ops s2mpg12_reg_ldo_ops = {
++	.list_voltage		= regulator_list_voltage_linear,
++	.map_voltage		= regulator_map_voltage_linear,
++	.is_enabled		= regulator_is_enabled_regmap,
++	.enable			= regulator_enable_regmap,
++	.disable		= regulator_disable_regmap,
++	.get_voltage_sel	= regulator_get_voltage_sel_regmap,
++	.set_voltage_sel	= regulator_set_voltage_sel_regmap,
++};
++
++#define s2mpg12_regulator_desc_buck(_num, _en_mask)			\
++	[S2MPG12_BUCK##_num] = {					\
++		.name		= "buck" #_num "m",			\
++		.of_match	= of_match_ptr("buck" #_num "m"),	\
++		.regulators_node = of_match_ptr("regulators"),		\
++		.id		= S2MPG12_BUCK##_num,			\
++		.ops		= &s2mpg12_reg_buck_ops,		\
++		.type		= REGULATOR_VOLTAGE,			\
++		.owner		= THIS_MODULE,				\
++		.min_uV		= 200000,				\
++		.uV_step	= STEP_6_25_MV,				\
++		.n_voltages	= 256,					\
++		.vsel_reg	= S2MPG12_PMIC_B##_num##M_OUT1,		\
++		.vsel_mask	= GENMASK(7, 0),			\
++		.enable_reg	= S2MPG12_PMIC_B##_num##M_CTRL,		\
++		.enable_mask	= _en_mask,				\
++	}
++
++#define s2mpg12_regulator_desc_ldo(_num, _min_uV, _step_uV, _vsel_mask,	\
++				   _en_reg, _en_mask)			\
++	[S2MPG12_LDO##_num] = {						\
++		.name		= "ldo" #_num "m",			\
++		.of_match	= of_match_ptr("ldo" #_num "m"),	\
++		.regulators_node = of_match_ptr("regulators"),		\
++		.id		= S2MPG12_LDO##_num,			\
++		.ops		= &s2mpg12_reg_ldo_ops,			\
++		.type		= REGULATOR_VOLTAGE,			\
++		.owner		= THIS_MODULE,				\
++		.min_uV		= _min_uV,				\
++		.uV_step	= _step_uV,				\
++		.n_voltages	= (_vsel_mask) + 1,			\
++		.vsel_reg	= S2MPG12_PMIC_L##_num##M_CTRL,		\
++		.vsel_mask	= _vsel_mask,				\
++		.enable_reg	= S2MPG12_PMIC_##_en_reg,		\
++		.enable_mask	= _en_mask,				\
++		.enable_time	= 128,					\
++	}
++
++static const struct regulator_desc s2mpg12_regulators[] = {
++	s2mpg12_regulator_desc_buck(1, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_buck(2, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_buck(3, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_buck(4, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_buck(5, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_buck(6, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_buck(7, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_buck(8, BIT(7)),
++	s2mpg12_regulator_desc_buck(9, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_buck(10, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(1, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   L1M_CTRL, BIT(7)),
++	s2mpg12_regulator_desc_ldo(2, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L2M_CTRL, BIT(7)),
++	s2mpg12_regulator_desc_ldo(3, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   L3M_CTRL, BIT(7)),
++	s2mpg12_regulator_desc_ldo(4, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L4M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(5, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L5M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(6, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L6M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(7, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL1, GENMASK(1, 0)),
++	s2mpg12_regulator_desc_ldo(8, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L8M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(9, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L9M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(10, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L10M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(11, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL1, GENMASK(3, 2)),
++	s2mpg12_regulator_desc_ldo(12, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL1, GENMASK(5, 4)),
++	s2mpg12_regulator_desc_ldo(13, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL1, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(14, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L14M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(15, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL2, GENMASK(1, 0)),
++	s2mpg12_regulator_desc_ldo(16, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L16M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(17, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL2, GENMASK(3, 2)),
++	s2mpg12_regulator_desc_ldo(18, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L18M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(19, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL2, GENMASK(5, 4)),
++	s2mpg12_regulator_desc_ldo(20, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L20M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(21, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L21M_CTRL, BIT(7)),
++	s2mpg12_regulator_desc_ldo(22, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL2, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(23, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L23M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(24, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L24M_CTRL, BIT(7)),
++	s2mpg12_regulator_desc_ldo(25, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L25M_CTRL, BIT(7)),
++	s2mpg12_regulator_desc_ldo(26, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L26M_CTRL, GENMASK(7, 6)),
++	s2mpg12_regulator_desc_ldo(27, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L27M_CTRL, BIT(7)),
++	s2mpg12_regulator_desc_ldo(28, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L28M_CTRL, BIT(7)),
++};
++
++/*
++ * The S2MPG13 bucks supply the GPU, memory, the LDOs and the always-on 1.8 V
++ * rail. As on S2MPG12 the ACPM firmware scales them: only report their state.
++ */
++#define s2mpg13_regulator_desc_buck(_num, _name, _reg, _min_uV, _step_uV,	\
++				    _n_volt, _en_mask)			\
++	[S2MPG13_BUCK##_num] = {					\
++		.name		= _name,				\
++		.of_match	= of_match_ptr(_name),			\
++		.regulators_node = of_match_ptr("regulators"),		\
++		.id		= S2MPG13_BUCK##_num,			\
++		.ops		= &s2mpg12_reg_buck_ops,		\
++		.type		= REGULATOR_VOLTAGE,			\
++		.owner		= THIS_MODULE,				\
++		.min_uV		= _min_uV,				\
++		.uV_step	= _step_uV,				\
++		.n_voltages	= _n_volt,				\
++		.vsel_reg	= S2MPG13_PMIC_##_reg##_OUT1,		\
++		.vsel_mask	= (_n_volt) - 1,			\
++		.enable_reg	= S2MPG13_PMIC_##_reg##_CTRL,		\
++		.enable_mask	= _en_mask,				\
++	}
++
++#define s2mpg13_regulator_desc_ldo(_num, _min_uV, _step_uV, _vsel_mask,	\
++				   _en_reg, _en_mask)			\
++	[S2MPG13_LDO##_num] = {						\
++		.name		= "ldo" #_num "s",			\
++		.of_match	= of_match_ptr("ldo" #_num "s"),	\
++		.regulators_node = of_match_ptr("regulators"),		\
++		.id		= S2MPG13_LDO##_num,			\
++		.ops		= &s2mpg12_reg_ldo_ops,			\
++		.type		= REGULATOR_VOLTAGE,			\
++		.owner		= THIS_MODULE,				\
++		.min_uV		= _min_uV,				\
++		.uV_step	= _step_uV,				\
++		.n_voltages	= (_vsel_mask) + 1,			\
++		.vsel_reg	= S2MPG13_PMIC_L##_num##S_CTRL,		\
++		.vsel_mask	= _vsel_mask,				\
++		.enable_reg	= S2MPG13_PMIC_##_en_reg,		\
++		.enable_mask	= _en_mask,				\
++		.enable_time	= 128,					\
++	}
++
++static const struct regulator_desc s2mpg13_regulators[] = {
++	s2mpg13_regulator_desc_buck(1, "buck1s", B1S, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(2, "buck2s", B2S, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(3, "buck3s", B3S, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(4, "buck4s", B4S, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(5, "buck5s", B5S, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(6, "buck6s", B6S, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(7, "buck7s", B7S, 600000, STEP_12_5_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(8, "buck8s", B8S, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(9, "buck9s", B9S, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(10, "buck10s", B10S, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(D, "buckd", BUCKD, 600000, STEP_12_5_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(A, "bucka", BUCKA, 600000, STEP_12_5_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(C, "buckc", BUCKC, 200000, STEP_6_25_MV,
++				    256, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_buck(BOOST, "buckboost", BB, 2600000, STEP_12_5_MV,
++				    128, BIT(7)),
++	s2mpg13_regulator_desc_ldo(1, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL1, GENMASK(1, 0)),
++	s2mpg13_regulator_desc_ldo(2, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L2S_CTRL, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_ldo(3, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L3S_CTRL, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_ldo(4, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L4S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(5, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L5S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(6, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L6S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(7, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L7S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(8, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L8S_CTRL, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_ldo(9, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L9S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(10, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L10S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(11, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L11S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(12, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L12S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(13, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L13S_CTRL, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_ldo(14, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L14S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(15, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L15S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(16, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L16S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(17, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L17S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(18, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L18S_CTRL, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_ldo(19, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L19S_CTRL, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_ldo(20, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L20S_CTRL, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_ldo(21, 725000, STEP_12_5_MV, GENMASK(5, 0),
++				   L21S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(22, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L22S_CTRL, BIT(7)),
++	s2mpg13_regulator_desc_ldo(23, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL1, GENMASK(3, 2)),
++	s2mpg13_regulator_desc_ldo(24, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL1, GENMASK(5, 4)),
++	s2mpg13_regulator_desc_ldo(25, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL1, BIT(7)),
++	s2mpg13_regulator_desc_ldo(26, 300000, STEP_12_5_MV, GENMASK(6, 0),
++				   LDO_CTRL2, GENMASK(1, 0)),
++	s2mpg13_regulator_desc_ldo(27, 700000, STEP_25_MV, GENMASK(5, 0),
++				   L27S_CTRL, GENMASK(7, 6)),
++	s2mpg13_regulator_desc_ldo(28, 1800000, STEP_25_MV, GENMASK(5, 0),
++				   L28S_CTRL, BIT(7)),
++};
++
+ static int s2mps11_handle_ext_control(struct s2mps11_info *s2mps11,
+ 				      struct regulator_dev *rdev)
+ {
+@@ -2186,6 +2445,16 @@ static int s2mps11_pmic_probe(struct platform_device *pdev)
+ 		s2mpg1x_regulators = s2mpg11_regulators;
+ 		BUILD_BUG_ON(ARRAY_SIZE(s2mpg11_regulators) > S2MPS_REGULATOR_MAX);
+ 		break;
++	case S2MPG12:
++		rdev_num = ARRAY_SIZE(s2mpg12_regulators);
++		regulators = s2mpg12_regulators;
++		BUILD_BUG_ON(ARRAY_SIZE(s2mpg12_regulators) > S2MPS_REGULATOR_MAX);
++		break;
++	case S2MPG13:
++		rdev_num = ARRAY_SIZE(s2mpg13_regulators);
++		regulators = s2mpg13_regulators;
++		BUILD_BUG_ON(ARRAY_SIZE(s2mpg13_regulators) > S2MPS_REGULATOR_MAX);
++		break;
+ 	case S2MPS11X:
+ 		rdev_num = ARRAY_SIZE(s2mps11_regulators);
+ 		regulators = s2mps11_regulators;
+@@ -2267,6 +2536,8 @@ static int s2mps11_pmic_probe(struct platform_device *pdev)
+ static const struct platform_device_id s2mps11_pmic_id[] = {
+ 	{ .name = "s2mpg10-regulator", .driver_data = S2MPG10 },
+ 	{ .name = "s2mpg11-regulator", .driver_data = S2MPG11 },
++	{ .name = "s2mpg12-regulator", .driver_data = S2MPG12 },
++	{ .name = "s2mpg13-regulator", .driver_data = S2MPG13 },
+ 	{ .name = "s2mps11-regulator", .driver_data = S2MPS11X },
+ 	{ .name = "s2mps13-regulator", .driver_data = S2MPS13X },
+ 	{ .name = "s2mps14-regulator", .driver_data = S2MPS14X },
+diff --git a/drivers/soc/samsung/gs201-fbprobe.c b/drivers/soc/samsung/gs201-fbprobe.c
+deleted file mode 100644
+index e69de29bb..000000000
+diff --git a/drivers/thermal/samsung/acpm-tmu.c b/drivers/thermal/samsung/acpm-tmu.c
+index b86dfa3c3..0d65a120f 100644
+--- a/drivers/thermal/samsung/acpm-tmu.c
++++ b/drivers/thermal/samsung/acpm-tmu.c
+@@ -36,8 +36,31 @@
+ #define GS101_CPUCL0_SENSOR_MASK (EXYNOS_TMU_SENSOR(1) |	\
+ 				  EXYNOS_TMU_SENSOR(2))
+ 
++/* gs201: TMU_TOP block (cpu clusters, ISP) */
++#define GS201_BIG_SENSOR_MASK	(EXYNOS_TMU_SENSOR(0) |	\
++				 EXYNOS_TMU_SENSOR(7) |	\
++				 EXYNOS_TMU_SENSOR(9) |	\
++				 EXYNOS_TMU_SENSOR(10) |	\
++				 EXYNOS_TMU_SENSOR(11))
++#define GS201_MID_SENSOR_MASK	(EXYNOS_TMU_SENSOR(4) |	\
++				 EXYNOS_TMU_SENSOR(6))
++#define GS201_LIT_SENSOR_MASK	(EXYNOS_TMU_SENSOR(1) |	\
++				 EXYNOS_TMU_SENSOR(3))
++#define GS201_ISP_SENSOR_MASK	(EXYNOS_TMU_SENSOR(13) |	\
++				 EXYNOS_TMU_SENSOR(14) |	\
++				 EXYNOS_TMU_SENSOR(15))
++/* gs201: TMU_SUB block (GPU, TPU, AUR) */
++#define GS201_G3D_SENSOR_MASK	(EXYNOS_TMU_SENSOR(0) |	\
++				 GENMASK(13, 8))
++#define GS201_TPU_SENSOR_MASK	GENMASK(5, 2)
++#define GS201_AUR_SENSOR_MASK	(EXYNOS_TMU_SENSOR(14) |	\
++				 EXYNOS_TMU_SENSOR(15))
++
+ #define GS101_REG_INTPEND(i)		((i) * 0x50 + 0xf8)
+ 
++/* register blocks (TMU_TOP, TMU_SUB) one ACPM TMU instance can cover */
++#define ACPM_TMU_MAX_BLOCKS		2
++
+ enum {
+ 	P0_INTPEND,
+ 	P1_INTPEND,
+@@ -61,6 +84,7 @@ enum {
+ struct acpm_tmu_sensor_group {
+ 	u16 mask;
+ 	u8 id;
++	u8 block;
+ };
+ 
+ struct acpm_tmu_sensor {
+@@ -72,13 +96,15 @@ struct acpm_tmu_sensor {
+ };
+ 
+ struct acpm_tmu_priv {
+-	struct regmap_field *regmap_fields[REG_INTPEND_COUNT];
++	struct regmap_field *regmap_fields[ACPM_TMU_MAX_BLOCKS][REG_INTPEND_COUNT];
+ 	struct acpm_handle *handle;
+ 	struct device *dev;
+-	struct clk *clk;
++	struct clk_bulk_data *clks;
++	int num_clks;
+ 	unsigned int mbox_chan_id;
+ 	unsigned int num_sensors;
+-	int irq;
++	unsigned int num_blocks;
++	int irqs[ACPM_TMU_MAX_BLOCKS];
+ 	struct acpm_tmu_sensor sensors[] __counted_by(num_sensors);
+ };
+ 
+@@ -86,15 +112,20 @@ struct acpm_tmu_driver_data {
+ 	const struct reg_field *reg_fields;
+ 	const struct acpm_tmu_sensor_group *sensor_groups;
+ 	unsigned int num_sensor_groups;
++	unsigned int num_blocks;
+ 	unsigned int mbox_chan_id;
+ };
+ 
+-#define ACPM_TMU_SENSOR_GROUP(_mask, _id)		\
++#define ACPM_TMU_SENSOR_GROUP_BLK(_mask, _id, _block)	\
+ 	{					\
+ 		.mask	= _mask,		\
+ 		.id	= _id,			\
++		.block	= _block,		\
+ 	}
+ 
++#define ACPM_TMU_SENSOR_GROUP(_mask, _id)		\
++	ACPM_TMU_SENSOR_GROUP_BLK(_mask, _id, 0)
++
+ static const struct acpm_tmu_sensor_group gs101_sensor_groups[] = {
+ 	ACPM_TMU_SENSOR_GROUP(GS101_CPUCL2_SENSOR_MASK, 0),
+ 	ACPM_TMU_SENSOR_GROUP(GS101_CPUCL1_SENSOR_MASK, 1),
+@@ -132,6 +163,29 @@ static const struct acpm_tmu_driver_data acpm_tmu_gs101 = {
+ 	.reg_fields = gs101_reg_fields,
+ 	.sensor_groups = gs101_sensor_groups,
+ 	.num_sensor_groups = ARRAY_SIZE(gs101_sensor_groups),
++	.num_blocks = 1,
++	.mbox_chan_id = 9,
++};
++
++/*
++ * Indexed by the ACPM thermal zone id, so the DT sensor specifier is the
++ * firmware id. Block 0 is TMU_TOP, block 1 is TMU_SUB.
++ */
++static const struct acpm_tmu_sensor_group gs201_sensor_groups[] = {
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_BIG_SENSOR_MASK, 0, 0),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_MID_SENSOR_MASK, 1, 0),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_LIT_SENSOR_MASK, 2, 0),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_G3D_SENSOR_MASK, 3, 1),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_ISP_SENSOR_MASK, 4, 0),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_TPU_SENSOR_MASK, 5, 1),
++	ACPM_TMU_SENSOR_GROUP_BLK(GS201_AUR_SENSOR_MASK, 6, 1),
++};
++
++static const struct acpm_tmu_driver_data acpm_tmu_gs201 = {
++	.reg_fields = gs101_reg_fields,
++	.sensor_groups = gs201_sensor_groups,
++	.num_sensor_groups = ARRAY_SIZE(gs201_sensor_groups),
++	.num_blocks = 2,
+ 	.mbox_chan_id = 9,
+ };
+ 
+@@ -337,7 +391,8 @@ static int acpm_tmu_has_pending_irq(struct acpm_tmu_sensor *sensor,
+ 	guard(mutex)(&sensor->lock);
+ 
+ 	for_each_set_bit(i, &mask, EXYNOS_TMU_SENSORS_MAX_COUNT) {
+-		ret = regmap_field_read(priv->regmap_fields[i], &val);
++		ret = regmap_field_read(priv->regmap_fields[sensor->group->block][i],
++					&val);
+ 		if (ret)
+ 			return ret;
+ 
+@@ -396,21 +451,25 @@ static irqreturn_t acpm_tmu_thread_fn(int irq, void *id)
+ }
+ 
+ static const struct of_device_id acpm_tmu_match[] = {
+-	{ .compatible = "google,gs101-tmu-top" },
++	{ .compatible = "google,gs101-tmu-top", .data = &acpm_tmu_gs101 },
++	{ .compatible = "google,gs201-tmu", .data = &acpm_tmu_gs201 },
+ 	{ /* sentinel */ },
+ };
+ MODULE_DEVICE_TABLE(of, acpm_tmu_match);
+ 
+ static int acpm_tmu_probe(struct platform_device *pdev)
+ {
+-	const struct acpm_tmu_driver_data *data = &acpm_tmu_gs101;
++	const struct acpm_tmu_driver_data *data;
+ 	struct acpm_handle *acpm_handle;
+ 	struct device *dev = &pdev->dev;
+ 	struct acpm_tmu_priv *priv;
+-	struct regmap *regmap;
+-	void __iomem *base;
++	unsigned int b;
+ 	int i, ret;
+ 
++	data = of_device_get_match_data(dev);
++	if (!data)
++		return -ENODEV;
++
+ 	acpm_handle = devm_acpm_get_by_phandle(dev);
+ 	if (IS_ERR(acpm_handle))
+ 		return dev_err_probe(dev, PTR_ERR(acpm_handle),
+@@ -427,28 +486,45 @@ static int acpm_tmu_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, priv);
+ 
+-	base = devm_platform_ioremap_resource(pdev, 0);
+-	if (IS_ERR(base))
+-		return dev_err_probe(dev, PTR_ERR(base), "Failed to ioremap resource\n");
++	priv->num_blocks = data->num_blocks;
+ 
+-	regmap = devm_regmap_init_mmio(dev, base, &gs101_regmap_config);
+-	if (IS_ERR(regmap))
+-		return dev_err_probe(dev, PTR_ERR(regmap), "Failed to init regmap\n");
++	for (b = 0; b < priv->num_blocks; b++) {
++		struct regmap_config cfg = gs101_regmap_config;
++		struct regmap *regmap;
++		void __iomem *base;
+ 
+-	ret = devm_regmap_field_bulk_alloc(dev, regmap, priv->regmap_fields,
+-					   data->reg_fields, REG_INTPEND_COUNT);
+-	if (ret)
+-		return dev_err_probe(dev, ret,
+-				     "Unable to map syscon registers\n");
++		base = devm_platform_ioremap_resource(pdev, b);
++		if (IS_ERR(base))
++			return dev_err_probe(dev, PTR_ERR(base),
++					     "Failed to ioremap resource %u\n", b);
++
++		cfg.name = devm_kasprintf(dev, GFP_KERNEL, "block%u", b);
++		if (!cfg.name)
++			return -ENOMEM;
++
++		regmap = devm_regmap_init_mmio(dev, base, &cfg);
++		if (IS_ERR(regmap))
++			return dev_err_probe(dev, PTR_ERR(regmap),
++					     "Failed to init regmap %u\n", b);
++
++		ret = devm_regmap_field_bulk_alloc(dev, regmap,
++						   priv->regmap_fields[b],
++						   data->reg_fields,
++						   REG_INTPEND_COUNT);
++		if (ret)
++			return dev_err_probe(dev, ret,
++					     "Unable to map syscon registers\n");
+ 
+-	priv->clk = devm_clk_get(dev, NULL);
+-	if (IS_ERR(priv->clk))
+-		return dev_err_probe(dev, PTR_ERR(priv->clk),
+-				     "Failed to get the clock\n");
++		priv->irqs[b] = platform_get_irq(pdev, b);
++		if (priv->irqs[b] < 0)
++			return dev_err_probe(dev, priv->irqs[b],
++					     "Failed to get irq %u\n", b);
++	}
+ 
+-	priv->irq = platform_get_irq(pdev, 0);
+-	if (priv->irq < 0)
+-		return dev_err_probe(dev, priv->irq, "Failed to get irq\n");
++	priv->num_clks = devm_clk_bulk_get_all(dev, &priv->clks);
++	if (priv->num_clks < 0)
++		return dev_err_probe(dev, priv->num_clks,
++				     "Failed to get the clocks\n");
+ 
+ 	pm_runtime_set_autosuspend_delay(dev, 100);
+ 	pm_runtime_use_autosuspend(dev);
+@@ -504,12 +580,14 @@ static int acpm_tmu_probe(struct platform_device *pdev)
+ 			dev_warn(dev, "Failed to add hwmon sysfs!\n");
+ 	}
+ 
+-	ret = devm_request_threaded_irq(dev, priv->irq, NULL,
+-					acpm_tmu_thread_fn, IRQF_ONESHOT,
+-					dev_name(dev), priv);
+-	if (ret) {
+-		ret = dev_err_probe(dev, ret, "Failed to request irq\n");
+-		goto err_rollback;
++	for (b = 0; b < priv->num_blocks; b++) {
++		ret = devm_request_threaded_irq(dev, priv->irqs[b], NULL,
++						acpm_tmu_thread_fn, IRQF_ONESHOT,
++						dev_name(dev), priv);
++		if (ret) {
++			ret = dev_err_probe(dev, ret, "Failed to request irq\n");
++			goto err_rollback;
++		}
+ 	}
+ 
+ 	pm_runtime_put_autosuspend(dev);
+@@ -527,9 +605,11 @@ static int acpm_tmu_probe(struct platform_device *pdev)
+ static void acpm_tmu_remove(struct platform_device *pdev)
+ {
+ 	struct acpm_tmu_priv *priv = platform_get_drvdata(pdev);
++	unsigned int b;
+ 
+-	/* Stop IRQ first to prevent race with thread_fn */
+-	disable_irq(priv->irq);
++	/* Stop IRQs first to prevent race with thread_fn */
++	for (b = 0; b < priv->num_blocks; b++)
++		disable_irq(priv->irqs[b]);
+ 
+ 	/*
+ 	 * Disable autosuspend to force the subsequent pm_runtime_put_sync()
+@@ -616,7 +696,7 @@ static int acpm_tmu_runtime_suspend(struct device *dev)
+ {
+ 	struct acpm_tmu_priv *priv = dev_get_drvdata(dev);
+ 
+-	clk_disable_unprepare(priv->clk);
++	clk_bulk_disable_unprepare(priv->num_clks, priv->clks);
+ 
+ 	return 0;
+ }
+@@ -625,7 +705,7 @@ static int acpm_tmu_runtime_resume(struct device *dev)
+ {
+ 	struct acpm_tmu_priv *priv = dev_get_drvdata(dev);
+ 
+-	return clk_prepare_enable(priv->clk);
++	return clk_bulk_prepare_enable(priv->num_clks, priv->clks);
+ }
+ 
+ static const struct dev_pm_ops acpm_tmu_pm_ops = {
+diff --git a/drivers/ufs/host/ufs-exynos.c b/drivers/ufs/host/ufs-exynos.c
+index 265e01467..a3bf22969 100644
+--- a/drivers/ufs/host/ufs-exynos.c
++++ b/drivers/ufs/host/ufs-exynos.c
+@@ -2068,6 +2068,22 @@ static int gs101_ufs_pre_link(struct exynos_ufs *ufs)
+ 	return 0;
+ }
+ 
++/*
++ * gs201 feeds the UFS PHY a 38.4 MHz reference clock (gs101: 26 MHz). The
++ * M-PHY PCS needs to be told: attribute 0x202 = 0x2, written inside the
++ * vendor-specific 0x200 = 0x40 window.
++ */
++static int gs201_ufs_pre_link(struct exynos_ufs *ufs)
++{
++	struct ufs_hba *hba = ufs->hba;
++
++	ufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x40);
++	ufshcd_dme_set(hba, UIC_ARG_MIB(0x202), 0x02);
++	ufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x0);
++
++	return gs101_ufs_pre_link(ufs);
++}
++
+ static int gs101_ufs_post_link(struct exynos_ufs *ufs)
+ {
+ 	struct ufs_hba *hba = ufs->hba;
+@@ -2296,6 +2312,29 @@ static const struct exynos_ufs_drv_data gs101_ufs_drvs = {
+ 	.suspend		= gs101_ufs_suspend,
+ };
+ 
++/*
++ * gs201: as gs101, except that the HCI takes the UTRD response/PRDT offsets
++ * in DWORDs as UFSHCI specifies (no UFSHCD_QUIRK_PRDT_BYTE_GRAN), and the PHY
++ * runs from a 38.4 MHz reference clock.
++ */
++static const struct exynos_ufs_drv_data gs201_ufs_drvs = {
++	.uic_attr		= &gs101_uic_attr,
++	.quirks			= UFSHCI_QUIRK_SKIP_RESET_INTR_AGGR |
++				  UFSHCI_QUIRK_BROKEN_REQ_LIST_CLR |
++				  UFSHCD_QUIRK_BROKEN_OCS_FATAL_ERROR |
++				  UFSHCI_QUIRK_SKIP_MANUAL_WB_FLUSH_CTRL |
++				  UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING,
++	.opts			= EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR |
++				  EXYNOS_UFS_OPT_UFSPR_SECURE |
++				  EXYNOS_UFS_OPT_TIMER_TICK_SELECT,
++	.iocc_mask		= UFS_GS101_SHARABLE,
++	.drv_init		= gs101_ufs_drv_init,
++	.pre_link		= gs201_ufs_pre_link,
++	.post_link		= gs101_ufs_post_link,
++	.pre_pwr_change		= gs101_ufs_pre_pwr_change,
++	.suspend		= gs101_ufs_suspend,
++};
++
+ static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
+ 	.uic_attr               = &exynos7_uic_attr,
+ 	.quirks                 = UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING,
+@@ -2312,6 +2351,8 @@ static const struct exynos_ufs_drv_data exynosautov920_ufs_drvs = {
+ };
+ 
+ static const struct of_device_id exynos_ufs_of_match[] = {
++	{ .compatible = "google,gs201-ufs",
++	  .data	      = &gs201_ufs_drvs },
+ 	{ .compatible = "google,gs101-ufs",
+ 	  .data	      = &gs101_ufs_drvs },
+ 	{ .compatible = "samsung,exynos7-ufs",
+diff --git a/include/linux/mfd/samsung/core.h b/include/linux/mfd/samsung/core.h
+index e489ca0d5..073121393 100644
+--- a/include/linux/mfd/samsung/core.h
++++ b/include/linux/mfd/samsung/core.h
+@@ -41,6 +41,8 @@ enum sec_device_type {
+ 	S2MPA01,
+ 	S2MPG10,
+ 	S2MPG11,
++	S2MPG12,
++	S2MPG13,
+ 	S2MPS11X,
+ 	S2MPS13X,
+ 	S2MPS14X,
+diff --git a/include/linux/mfd/samsung/irq.h b/include/linux/mfd/samsung/irq.h
+index 19d0f0e12..bed0ea252 100644
+--- a/include/linux/mfd/samsung/irq.h
++++ b/include/linux/mfd/samsung/irq.h
+@@ -271,6 +271,86 @@ enum s2mpg11_irq {
+ 	S2MPG11_IRQ_NR,
+ };
+ 
++enum s2mpg12_irq {
++	/* PMIC INT1 */
++	S2MPG12_IRQ_PWRONF,
++	S2MPG12_IRQ_PWRONR,
++	S2MPG12_IRQ_JIGONBF,
++	S2MPG12_IRQ_JIGONBR,
++	S2MPG12_IRQ_ACOKBF,
++	S2MPG12_IRQ_ACOKBR,
++	S2MPG12_IRQ_PWRON1S,
++	S2MPG12_IRQ_MRB,
++#define S2MPG12_IRQ_PWRONF_MASK		BIT(0)
++#define S2MPG12_IRQ_PWRONR_MASK		BIT(1)
++#define S2MPG12_IRQ_JIGONBF_MASK	BIT(2)
++#define S2MPG12_IRQ_JIGONBR_MASK	BIT(3)
++#define S2MPG12_IRQ_ACOKBF_MASK		BIT(4)
++#define S2MPG12_IRQ_ACOKBR_MASK		BIT(5)
++#define S2MPG12_IRQ_PWRON1S_MASK	BIT(6)
++#define S2MPG12_IRQ_MRB_MASK		BIT(7)
++
++	/* PMIC INT2 */
++	S2MPG12_IRQ_RTC60S,
++	S2MPG12_IRQ_RTCA1,
++	S2MPG12_IRQ_RTCA0,
++	S2MPG12_IRQ_RTC1S,
++	S2MPG12_IRQ_WTSR_COLDRST,
++	S2MPG12_IRQ_WTSR,
++	S2MPG12_IRQ_WRST,
++	S2MPG12_IRQ_SMPL,
++#define S2MPG12_IRQ_RTC60S_MASK		BIT(0)
++#define S2MPG12_IRQ_RTCA1_MASK		BIT(1)
++#define S2MPG12_IRQ_RTCA0_MASK		BIT(2)
++#define S2MPG12_IRQ_RTC1S_MASK		BIT(3)
++#define S2MPG12_IRQ_WTSR_COLDRST_MASK	BIT(4)
++#define S2MPG12_IRQ_WTSR_MASK		BIT(5)
++#define S2MPG12_IRQ_WRST_MASK		BIT(6)
++#define S2MPG12_IRQ_SMPL_MASK		BIT(7)
++
++	/* PMIC INT3 */
++	S2MPG12_IRQ_120C,
++	S2MPG12_IRQ_140C,
++	S2MPG12_IRQ_TSD,
++	S2MPG12_IRQ_SCL_SOFTRST,
++	S2MPG12_IRQ_WLWP_ACC,
++#define S2MPG12_IRQ_INT120C_MASK	BIT(0)
++#define S2MPG12_IRQ_INT140C_MASK	BIT(1)
++#define S2MPG12_IRQ_TSD_MASK		BIT(2)
++#define S2MPG12_IRQ_SCL_SOFTRST_MASK	BIT(3)
++#define S2MPG12_IRQ_WLWP_ACC_MASK	BIT(7)
++
++	/* PMIC INT4 */
++	S2MPG12_IRQ_OCP_B1M,
++	S2MPG12_IRQ_OCP_B2M,
++	S2MPG12_IRQ_OCP_B3M,
++	S2MPG12_IRQ_OCP_B4M,
++	S2MPG12_IRQ_OCP_B5M,
++	S2MPG12_IRQ_OCP_B6M,
++	S2MPG12_IRQ_OCP_B7M,
++	S2MPG12_IRQ_OCP_B8M,
++#define S2MPG12_IRQ_OCP_B1M_MASK	BIT(0)
++#define S2MPG12_IRQ_OCP_B2M_MASK	BIT(1)
++#define S2MPG12_IRQ_OCP_B3M_MASK	BIT(2)
++#define S2MPG12_IRQ_OCP_B4M_MASK	BIT(3)
++#define S2MPG12_IRQ_OCP_B5M_MASK	BIT(4)
++#define S2MPG12_IRQ_OCP_B6M_MASK	BIT(5)
++#define S2MPG12_IRQ_OCP_B7M_MASK	BIT(6)
++#define S2MPG12_IRQ_OCP_B8M_MASK	BIT(7)
++
++	/* PMIC INT5 */
++	S2MPG12_IRQ_OCP_B9M,
++	S2MPG12_IRQ_OCP_B10M,
++	S2MPG12_IRQ_SMPL_TIMEOUT,
++	S2MPG12_IRQ_WTSR_TIMEOUT,
++#define S2MPG12_IRQ_OCP_B9M_MASK	BIT(0)
++#define S2MPG12_IRQ_OCP_B10M_MASK	BIT(1)
++#define S2MPG12_IRQ_SMPL_TIMEOUT_MASK	BIT(5)
++#define S2MPG12_IRQ_WTSR_TIMEOUT_MASK	BIT(6)
++
++	S2MPG12_IRQ_NR,
++};
++
+ enum s2mps11_irq {
+ 	S2MPS11_IRQ_PWRONF,
+ 	S2MPS11_IRQ_PWRONR,
+diff --git a/include/linux/mfd/samsung/s2mpg12.h b/include/linux/mfd/samsung/s2mpg12.h
+new file mode 100644
+index 000000000..b149eb4b0
+--- /dev/null
++++ b/include/linux/mfd/samsung/s2mpg12.h
+@@ -0,0 +1,152 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Samsung S2MPG12 PMIC (main PMIC of Google gs201 / Tensor G2)
++ *
++ * Register map from the Google gs201 downstream kernel (s2mpg12-register.h).
++ */
++
++#ifndef __LINUX_MFD_S2MPG12_H
++#define __LINUX_MFD_S2MPG12_H
++
++#include <linux/bits.h>
++
++/* Common registers (ACPM access type 0x00) */
++enum s2mpg12_common_reg {
++	S2MPG12_COMMON_VGPIO0,
++	S2MPG12_COMMON_VGPIO1,
++	S2MPG12_COMMON_VGPIO2,
++	S2MPG12_COMMON_VGPIO3,
++	S2MPG12_COMMON_I3C_DAA,
++	S2MPG12_COMMON_IBI0,
++	S2MPG12_COMMON_IBI1,
++	S2MPG12_COMMON_IBI2,
++	S2MPG12_COMMON_IBI3,
++	S2MPG12_COMMON_CHIPID = 0x0b,
++	S2MPG12_COMMON_I3C_CFG1,
++	S2MPG12_COMMON_I3C_CFG2,
++	S2MPG12_COMMON_I3C_STA,
++	S2MPG12_COMMON_IBIM1,
++	S2MPG12_COMMON_IBIM2,
++};
++
++/* PMIC registers (ACPM access type 0x01) */
++enum s2mpg12_pmic_reg {
++	S2MPG12_PMIC_INT1,
++	S2MPG12_PMIC_INT2,
++	S2MPG12_PMIC_INT3,
++	S2MPG12_PMIC_INT4,
++	S2MPG12_PMIC_INT5,
++	S2MPG12_PMIC_INT1M,
++	S2MPG12_PMIC_INT2M,
++	S2MPG12_PMIC_INT3M,
++	S2MPG12_PMIC_INT4M,
++	S2MPG12_PMIC_INT5M,
++	S2MPG12_PMIC_STATUS1,
++	S2MPG12_PMIC_STATUS2,
++	S2MPG12_PMIC_PWRONSRC,
++	S2MPG12_PMIC_OFFSRC1,
++	S2MPG12_PMIC_OFFSRC2,
++	S2MPG12_PMIC_BUCHG,
++	S2MPG12_PMIC_RTCBUF,
++	S2MPG12_PMIC_CTRL1,
++	S2MPG12_PMIC_B1M_CTRL = 0x17,
++	S2MPG12_PMIC_B1M_OUT1,
++	S2MPG12_PMIC_B2M_CTRL = 0x19,
++	S2MPG12_PMIC_B2M_OUT1,
++	S2MPG12_PMIC_B3M_CTRL = 0x1b,
++	S2MPG12_PMIC_B3M_OUT1,
++	S2MPG12_PMIC_B4M_CTRL = 0x1d,
++	S2MPG12_PMIC_B4M_OUT1,
++	S2MPG12_PMIC_B5M_CTRL = 0x1f,
++	S2MPG12_PMIC_B5M_OUT1,
++	S2MPG12_PMIC_B6M_CTRL = 0x21,
++	S2MPG12_PMIC_B6M_OUT1,
++	S2MPG12_PMIC_B7M_CTRL = 0x23,
++	S2MPG12_PMIC_B7M_OUT1,
++	S2MPG12_PMIC_B8M_CTRL = 0x25,
++	S2MPG12_PMIC_B8M_OUT1,
++	S2MPG12_PMIC_B9M_CTRL = 0x27,
++	S2MPG12_PMIC_B9M_OUT1,
++	S2MPG12_PMIC_B10M_CTRL = 0x29,
++	S2MPG12_PMIC_B10M_OUT1,
++	S2MPG12_PMIC_L1M_CTRL = 0x2b,
++	S2MPG12_PMIC_L2M_CTRL = 0x2c,
++	S2MPG12_PMIC_L3M_CTRL = 0x2d,
++	S2MPG12_PMIC_L4M_CTRL = 0x2f,
++	S2MPG12_PMIC_L5M_CTRL = 0x30,
++	S2MPG12_PMIC_L6M_CTRL = 0x31,
++	S2MPG12_PMIC_L7M_CTRL = 0x32,
++	S2MPG12_PMIC_L8M_CTRL = 0x33,
++	S2MPG12_PMIC_L9M_CTRL = 0x34,
++	S2MPG12_PMIC_L10M_CTRL = 0x35,
++	S2MPG12_PMIC_L11M_CTRL = 0x36,
++	S2MPG12_PMIC_L12M_CTRL = 0x37,
++	S2MPG12_PMIC_L13M_CTRL = 0x38,
++	S2MPG12_PMIC_L14M_CTRL = 0x39,
++	S2MPG12_PMIC_L15M_CTRL = 0x3a,
++	S2MPG12_PMIC_L16M_CTRL = 0x3b,
++	S2MPG12_PMIC_L17M_CTRL = 0x3c,
++	S2MPG12_PMIC_L18M_CTRL = 0x3d,
++	S2MPG12_PMIC_L19M_CTRL = 0x3e,
++	S2MPG12_PMIC_L20M_CTRL = 0x3f,
++	S2MPG12_PMIC_L21M_CTRL = 0x40,
++	S2MPG12_PMIC_L22M_CTRL = 0x41,
++	S2MPG12_PMIC_L23M_CTRL = 0x42,
++	S2MPG12_PMIC_L24M_CTRL = 0x43,
++	S2MPG12_PMIC_L25M_CTRL = 0x44,
++	S2MPG12_PMIC_L26M_CTRL = 0x45,
++	S2MPG12_PMIC_L27M_CTRL = 0x46,
++	S2MPG12_PMIC_L28M_CTRL = 0x47,
++	S2MPG12_PMIC_LDO_CTRL1 = 0x48,
++	S2MPG12_PMIC_LDO_CTRL2,
++	/* ... DVS, off sequence, PCTRLSEL, OCP ... */
++	S2MPG12_PMIC_FAULTOUT_CTRL = 0xea,
++	S2MPG12_PMIC_INT_REG_SEL,
++	S2MPG12_PMIC_SW_RESET,
++};
++
++/* S2MPG12_PMIC_STATUS1: power key is held down */
++#define S2MPG12_PMIC_STATUS1_PWRON	BIT(0)
++
++enum s2mpg12_regulators {
++	S2MPG12_BUCK1,
++	S2MPG12_BUCK2,
++	S2MPG12_BUCK3,
++	S2MPG12_BUCK4,
++	S2MPG12_BUCK5,
++	S2MPG12_BUCK6,
++	S2MPG12_BUCK7,
++	S2MPG12_BUCK8,
++	S2MPG12_BUCK9,
++	S2MPG12_BUCK10,
++	S2MPG12_LDO1,
++	S2MPG12_LDO2,
++	S2MPG12_LDO3,
++	S2MPG12_LDO4,
++	S2MPG12_LDO5,
++	S2MPG12_LDO6,
++	S2MPG12_LDO7,
++	S2MPG12_LDO8,
++	S2MPG12_LDO9,
++	S2MPG12_LDO10,
++	S2MPG12_LDO11,
++	S2MPG12_LDO12,
++	S2MPG12_LDO13,
++	S2MPG12_LDO14,
++	S2MPG12_LDO15,
++	S2MPG12_LDO16,
++	S2MPG12_LDO17,
++	S2MPG12_LDO18,
++	S2MPG12_LDO19,
++	S2MPG12_LDO20,
++	S2MPG12_LDO21,
++	S2MPG12_LDO22,
++	S2MPG12_LDO23,
++	S2MPG12_LDO24,
++	S2MPG12_LDO25,
++	S2MPG12_LDO26,
++	S2MPG12_LDO27,
++	S2MPG12_LDO28,
++};
++
++#endif /* __LINUX_MFD_S2MPG12_H */
+diff --git a/include/linux/mfd/samsung/s2mpg13.h b/include/linux/mfd/samsung/s2mpg13.h
+new file mode 100644
+index 000000000..df7e8c890
+--- /dev/null
++++ b/include/linux/mfd/samsung/s2mpg13.h
+@@ -0,0 +1,131 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Samsung S2MPG13 PMIC (sub PMIC of Google gs201 / Tensor G2)
++ *
++ * Register map from the Google gs201 downstream kernel (s2mpg13-register.h).
++ */
++
++#ifndef __LINUX_MFD_S2MPG13_H
++#define __LINUX_MFD_S2MPG13_H
++
++/* The common registers (ACPM access type 0x00) are laid out as on S2MPG12. */
++
++/* PMIC registers (ACPM access type 0x01) */
++enum s2mpg13_pmic_reg {
++	S2MPG13_PMIC_INT1,
++	S2MPG13_PMIC_INT2,
++	S2MPG13_PMIC_INT3,
++	S2MPG13_PMIC_INT4,
++	S2MPG13_PMIC_INT1M,
++	S2MPG13_PMIC_INT2M,
++	S2MPG13_PMIC_INT3M,
++	S2MPG13_PMIC_INT4M,
++	S2MPG13_PMIC_OFFSRC = 0x0a,
++	S2MPG13_PMIC_B1S_CTRL = 0x0f,
++	S2MPG13_PMIC_B1S_OUT1 = 0x10,
++	S2MPG13_PMIC_B2S_CTRL = 0x11,
++	S2MPG13_PMIC_B2S_OUT1 = 0x12,
++	S2MPG13_PMIC_B3S_CTRL = 0x13,
++	S2MPG13_PMIC_B3S_OUT1 = 0x14,
++	S2MPG13_PMIC_B4S_CTRL = 0x15,
++	S2MPG13_PMIC_B4S_OUT1 = 0x16,
++	S2MPG13_PMIC_B5S_CTRL = 0x17,
++	S2MPG13_PMIC_B5S_OUT1 = 0x18,
++	S2MPG13_PMIC_B6S_CTRL = 0x19,
++	S2MPG13_PMIC_B6S_OUT1 = 0x1a,
++	S2MPG13_PMIC_B7S_CTRL = 0x1b,
++	S2MPG13_PMIC_B7S_OUT1 = 0x1c,
++	S2MPG13_PMIC_B8S_CTRL = 0x1d,
++	S2MPG13_PMIC_B8S_OUT1 = 0x1e,
++	S2MPG13_PMIC_B9S_CTRL = 0x1f,
++	S2MPG13_PMIC_B9S_OUT1 = 0x20,
++	S2MPG13_PMIC_B10S_CTRL = 0x22,
++	S2MPG13_PMIC_B10S_OUT1 = 0x23,
++	S2MPG13_PMIC_BUCKD_CTRL = 0x24,
++	S2MPG13_PMIC_BUCKD_OUT1 = 0x25,
++	S2MPG13_PMIC_BUCKA_CTRL = 0x26,
++	S2MPG13_PMIC_BUCKA_OUT1 = 0x27,
++	S2MPG13_PMIC_BUCKC_CTRL = 0x28,
++	S2MPG13_PMIC_BUCKC_OUT1 = 0x29,
++	S2MPG13_PMIC_BB_CTRL = 0x2a,
++	S2MPG13_PMIC_BB_OUT1 = 0x2b,
++	S2MPG13_PMIC_L1S_CTRL = 0x2c,
++	S2MPG13_PMIC_L2S_CTRL = 0x2d,
++	S2MPG13_PMIC_L3S_CTRL = 0x2e,
++	S2MPG13_PMIC_L4S_CTRL = 0x2f,
++	S2MPG13_PMIC_L5S_CTRL = 0x30,
++	S2MPG13_PMIC_L6S_CTRL = 0x31,
++	S2MPG13_PMIC_L7S_CTRL = 0x32,
++	S2MPG13_PMIC_L8S_CTRL = 0x33,
++	S2MPG13_PMIC_L9S_CTRL = 0x34,
++	S2MPG13_PMIC_L10S_CTRL = 0x35,
++	S2MPG13_PMIC_L11S_CTRL = 0x36,
++	S2MPG13_PMIC_L12S_CTRL = 0x37,
++	S2MPG13_PMIC_L13S_CTRL = 0x38,
++	S2MPG13_PMIC_L14S_CTRL = 0x39,
++	S2MPG13_PMIC_L15S_CTRL = 0x3a,
++	S2MPG13_PMIC_L16S_CTRL = 0x3b,
++	S2MPG13_PMIC_L17S_CTRL = 0x3c,
++	S2MPG13_PMIC_L18S_CTRL = 0x3d,
++	S2MPG13_PMIC_L19S_CTRL = 0x3e,
++	S2MPG13_PMIC_L20S_CTRL = 0x3f,
++	S2MPG13_PMIC_L21S_CTRL = 0x40,
++	S2MPG13_PMIC_L22S_CTRL = 0x41,
++	S2MPG13_PMIC_L23S_CTRL = 0x42,
++	S2MPG13_PMIC_L24S_CTRL = 0x43,
++	S2MPG13_PMIC_L25S_CTRL = 0x44,
++	S2MPG13_PMIC_L26S_CTRL = 0x45,
++	S2MPG13_PMIC_L27S_CTRL = 0x46,
++	S2MPG13_PMIC_L28S_CTRL = 0x47,
++	S2MPG13_PMIC_LDO_CTRL1 = 0x48,
++	S2MPG13_PMIC_LDO_CTRL2 = 0x49,
++	/* ... DVS, off sequence, PCTRLSEL, OCP ... */
++	S2MPG13_PMIC_L26S_CTRL2 = 0xc1,
++};
++
++enum s2mpg13_regulators {
++	S2MPG13_BUCK1,
++	S2MPG13_BUCK2,
++	S2MPG13_BUCK3,
++	S2MPG13_BUCK4,
++	S2MPG13_BUCK5,
++	S2MPG13_BUCK6,
++	S2MPG13_BUCK7,
++	S2MPG13_BUCK8,
++	S2MPG13_BUCK9,
++	S2MPG13_BUCK10,
++	S2MPG13_BUCKD,
++	S2MPG13_BUCKA,
++	S2MPG13_BUCKC,
++	S2MPG13_BUCKBOOST,
++	S2MPG13_LDO1,
++	S2MPG13_LDO2,
++	S2MPG13_LDO3,
++	S2MPG13_LDO4,
++	S2MPG13_LDO5,
++	S2MPG13_LDO6,
++	S2MPG13_LDO7,
++	S2MPG13_LDO8,
++	S2MPG13_LDO9,
++	S2MPG13_LDO10,
++	S2MPG13_LDO11,
++	S2MPG13_LDO12,
++	S2MPG13_LDO13,
++	S2MPG13_LDO14,
++	S2MPG13_LDO15,
++	S2MPG13_LDO16,
++	S2MPG13_LDO17,
++	S2MPG13_LDO18,
++	S2MPG13_LDO19,
++	S2MPG13_LDO20,
++	S2MPG13_LDO21,
++	S2MPG13_LDO22,
++	S2MPG13_LDO23,
++	S2MPG13_LDO24,
++	S2MPG13_LDO25,
++	S2MPG13_LDO26,
++	S2MPG13_LDO27,
++	S2MPG13_LDO28,
++};
++
++#endif /* __LINUX_MFD_S2MPG13_H */

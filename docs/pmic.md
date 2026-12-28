@@ -117,8 +117,8 @@ Downstream acks IPEND first; the still-asserted IBI then re-latches it and
 every event produces a second, empty interrupt. Acking last gives exactly
 one interrupt per event.
 
-Unmasked so far: PM `INT1M` = 0xfc (PWRONF bit 0 = press, PWRONR bit 1 =
-release). The first read after boot returns stale masked bits as well
+Unmasked so far: PM `INT1M` = 0xfc (PWRONF bit 0 = release, PWRONR bit 1 =
+press). The first read after boot returns stale masked bits as well
 (seen: `32 09 80 00 00`), which is harmless.
 
 ### Mainline irqchip (B7, #133)

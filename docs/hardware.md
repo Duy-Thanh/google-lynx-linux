@@ -90,7 +90,8 @@ Plan: generate upstream-style clock tables from CAL-IF with a script rather than
 - boot.img: header v4, kernel only, LZ4 legacy (~16 MB), no ramdisk, no DTB.
 - init_boot.img: generic ramdisk. vendor_boot.img: vendor ramdisk + cmdline + bootconfig, no DTB.
 - vendor_kernel_boot.img: header v4, vendor (module) ramdisk + DTB = 3 concatenated SoC DTBs,
-  selected by ABL via root `soc_id`: 0x09855000 (A0), 0x09855001 (B0, this unit), none (ipop).
+  root `soc_id` 0x09855000, 0x09855001 and none. On this unit (ABL reports "Soc rev: B0") ABL
+  used the one without `soc_id`: found 2026-12-28 by diffing the DT it passed to Linux.
   Board DT is applied by ABL as an overlay from `dtbo`.
 - Stock cmdline: `earlycon=exynos4210,0x10A00000 console=ttySAC0,115200 ...`
 

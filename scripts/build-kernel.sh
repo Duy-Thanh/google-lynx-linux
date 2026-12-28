@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build an arm64 kernel and pack a boot image for Pixel 7a (lynx).
 # Usage:
-#   KSRC=~/src/linux DTB=path/to/gs201-lynx.dtb scripts/build-kernel.sh
+#   KSRC=~/src/linux DTB=path/to/gs201-lynx-dev.dtb scripts/build-kernel.sh
 # Env:
 #   INITRAMFS_DIR  built-in initramfs dir (CONFIG_INITRAMFS_SOURCE), assembled by
 #                  scripts/mk-initramfs.sh (default ~/src/initramfs; NO_INITRAMFS=1 skips)
@@ -37,7 +37,7 @@ JOBS="${JOBS:-$(nproc)}"
 BAUD="${BAUD:-3000000}"
 # EARLYCON="" disables earlycon (unset = default)
 EARLYCON="${EARLYCON-earlycon=exynos4210,mmio32,0x10A00000}"
-CMDLINE="${EARLYCON:+$EARLYCON }console=ttySAC0,${BAUD}n8 clk_ignore_unused panic=5"
+CMDLINE="${EARLYCON:+$EARLYCON }console=ttySAC0,${BAUD}n8 panic=5"
 CMDLINE="${CMDLINE} ${EXTRA_CMDLINE:-}"
 
 kmake() {
@@ -54,7 +54,7 @@ kmake() {
 # DEV: the repo's dts/ is the source of truth; sync it into the kernel tree
 DTSDIR="$KSRC/arch/arm64/boot/dts/exynos/google"
 for f in "$(dirname "$0")"/../dts/*.dts*; do
-	cmp -s "$f" "$DTSDIR/$(basename "$f")" || { cp -v "$f" "$DTSDIR/"; FORCE_DTB=1; }
+	cmp -s "$f" "$DTSDIR/$(basename "$f")" || { cp -v "$f" "$DTSDIR/"; }
 done
 # DEV: kernel/ mirrors the kernel tree (new files only, e.g. clk-gs201.c); sync it too
 KOVL="$(dirname "$0")/../kernel"
@@ -63,8 +63,6 @@ if [ -d "$KOVL" ]; then
 		cmp -s "$KOVL/$f" "$KSRC/$f" || { mkdir -p "$(dirname "$KSRC/$f")"; cp -v "$KOVL/$f" "$KSRC/$f"; }
 	done
 fi
-# the built-in DTB object only .incbin's the dtb; rebuild it when the DTS changed
-[ "${FORCE_DTB:-0}" = 1 ] && rm -f "$OUT/drivers/soc/samsung/dev-lynx-dtb.o"
 
 mkdir -p "$OUT"
 [ -f "$OUT/.config" ] || kmake "$DEFCONFIG"
@@ -78,10 +76,9 @@ if [ -f "$FRAG" ]; then
 		grep -qxF "$l" "$OUT/.config" || echo "WARNING: config not applied: $l" >&2
 	done
 fi
-# dtbs first: the DEV built-in DTB (dev-lynx-dtb.S) .incbin's gs201-lynx.dtb
+# gs201-lynx-dev.dtb goes into vendor_kernel_boot (mk-dtb-images.sh), not the kernel
 kmake dtbs
-# dev-lynx-dtb.o only .incbin's the dtb; make it follow the dtb just built
-[ "$DTB" -nt "$OUT/drivers/soc/samsung/dev-lynx-dtb.o" ] && rm -f "$OUT/drivers/soc/samsung/dev-lynx-dtb.o"
+kmake exynos/google/gs201-lynx-dev.dtb
 kmake "$KIMG"
 
 echo "kernel: $OUT/arch/arm64/boot/$KIMG ($(stat -c %s "$OUT/arch/arm64/boot/$KIMG") bytes)"
@@ -102,18 +99,6 @@ args=(
 [ -n "${INITRD:-}" ] && args+=(--ramdisk "$INITRD")
 [ "$HDR" = 2 ] && args+=(--dtb "$DTB")
 
-# the kernel uses the DTB built in via drivers/soc/samsung/dev-lynx-dtb.o; refuse
-# to package a kernel whose embedded copy differs from the freshly built DTB
-EMB=$(mktemp)
-llvm-objcopy -O binary -j .rodata "$OUT/drivers/soc/samsung/dev-lynx-dtb.o" "$EMB"
-if ! cmp -s "$EMB" "$DTB"; then
-	rm -f "$EMB"
-	echo "embedded DTB (dev-lynx-dtb.o) differs from $DTB: rm the .o and rebuild" >&2
-	exit 1
-fi
-rm -f "$EMB"
-echo "embedded DTB matches $DTB"
-
 mkbootimg "${args[@]}"
 
 # ABL silently refuses images without an AVB hash footer (see docs/mainline-boot.md)
@@ -123,5 +108,26 @@ avbtool add_hash_footer --image "$OUT/boot-lynx.img" \
 	--rollback_index "$AVB_ROLLBACK" \
 	--prop "com.android.build.boot.os_version:$AVB_OS_VERSION" \
 	--prop "com.android.build.boot.security_patch:$AVB_SPL"
+
+# Sign the hash footer with our own AVB key (AVB_KEY="" leaves it unsigned) and
+# check the result against the matching public key (avb_pkmd.bin).
+if [ -n "${AVB_KEY:-}" ]; then
+	AVBROOT="${AVBROOT:-avbroot}"
+	AVB_PKMD="${AVB_PKMD:-$(dirname "$AVB_KEY")/avb_pkmd.bin}"
+	command -v "$AVBROOT" >/dev/null || { echo "avbroot not found (set AVBROOT)" >&2; exit 1; }
+	mv "$OUT/boot-lynx.img" "$OUT/boot-lynx-unsigned.img"
+	"$AVBROOT" avb repack -q --force -k "$AVB_KEY" \
+		-i "$OUT/boot-lynx-unsigned.img" -o "$OUT/boot-lynx.img"
+	rm -f "$OUT/boot-lynx-unsigned.img"
+	# avbroot looks the hashed partition up as boot.img next to the input;
+	# without that name it would only check the signature, not the kernel hash
+	VDIR=$(mktemp -d)
+	ln -s "$(realpath "$OUT/boot-lynx.img")" "$VDIR/boot.img"
+	"$AVBROOT" avb verify --fail-if-missing -i "$VDIR/boot.img" -p "$AVB_PKMD" || {
+		rm -rf "$VDIR"; mv "$OUT/boot-lynx.img" "$OUT/boot-lynx.img.bad"
+		echo "AVB verification failed" >&2; exit 1; }
+	rm -rf "$VDIR"
+	echo "AVB: signed with $AVB_KEY, verified against $AVB_PKMD"
+fi
 echo "boot image: $OUT/boot-lynx.img"
 echo "test (no flash):  fastboot boot $OUT/boot-lynx.img"

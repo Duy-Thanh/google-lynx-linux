@@ -4,19 +4,32 @@
 #   lx build                 build kernel + boot image (log: ~/build.log)
 #   lx boot                  phone -> fastboot (serial, else adb) -> fastboot boot, wait for NCM
 #   lx up                    build + boot
+#   lx dtbimg                pack our DTB into build/out/{vendor_kernel_boot,dtbo}-lynx.img
+#                            (offline, flashes nothing; see docs/mainline-boot.md)
+#   lx dtbflash              WRITES vendor_kernel_boot_b (slot b only) and makes slot b active;
+#                            needed after every DTS change, before lx boot
 #   lx sh 'cmd' [secs]       run a command on the phone's serial shell, print output
-#   lx patch                 regenerate dev/patches/0001-dev-boot-instrumentation.patch
-#   lx grep [-m|-d|-r] PAT [path-glob]
-#                            grep mainline (-m), downstream (-d), repo (-r) or all (default)
+#   lx check [-b]            validate gs201-lynx.dtb against the bindings (-b: also
+#                            dt_binding_check every binding changed in mainline)
+#   lx patch                 regenerate dev/patches/ (0001 upstream-bound, 0002 debug only)
+#   lx grep [-m|-d|-D|-r] PAT [path-glob]
+#                            grep mainline (-m), downstream gs201 set (-d), every
+#                            downstream module (-D), repo (-r) or -m -d -r (default)
 #   lx where                 print the workspace layout
 #
-# Workspace (see docs/workspace.md): ~/lynx-ws/{mainline,repo,ds-gs,ds-gs201,ds-lynx,out}
+# Workspace (see docs/workspace.md): ~/lynx-ws/{kernel,build,tools,firmware,repo}
 set -u
 WS="${LX_WS:-$HOME/lynx-ws}"
-KSRC="$WS/mainline"
+KSRC="$WS/kernel/mainline"
+DS="$WS/kernel/downstream/private"
 REPO="$WS/repo"
-OUT="$WS/out"
-TTY="${LX_TTY:-/dev/ttyACM0}"
+OUT="$WS/build/out"
+# boot image signing: keys stay outside every git tree, never copy them into repo/
+export AVB_KEY="${AVB_KEY-$WS/priv_keys/avb.key}"
+export AVBROOT="${AVBROOT:-$WS/tools/avbroot/avbroot}"
+# the first ACM port is the shell; its number moves when USB re-enumerates
+TTY="${LX_TTY:-$(ls /dev/ttyACM* 2>/dev/null | head -1)}"
+TTY="${TTY:-/dev/ttyACM0}"
 PHONE_IP="${LX_IP:-10.15.19.2}"
 PING=/usr/bin/ping   # /usr/local/bin/ping is a broken firejail wrapper on this host
 
@@ -63,16 +76,17 @@ wait_net() {	# wait_net SECS
 cmd_build() {
 	export PATH="$HOME/.local/bin:$PATH"
 	cd "$REPO" || die "no repo"
-	EARLYCON="" HDR=4 EXTRA_CMDLINE="" KSRC="$KSRC" OUT="$OUT" \
-	DTB="$OUT/arch/arm64/boot/dts/exynos/google/gs201-lynx.dtb" \
+	EARLYCON="" HDR=4 EXTRA_CMDLINE="lynx_tty0 ${LX_CMDLINE:-}" KSRC="$KSRC" OUT="$OUT" \
+	DTB="$OUT/arch/arm64/boot/dts/exynos/google/gs201-lynx-dev.dtb" \
 		scripts/build-kernel.sh > ~/build.log 2>&1
 	local rc=$?
-	grep -n "error\|warning:\|not applied" ~/build.log | grep -v Wvisibility | head -20
+	grep -nE "error:|Error [0-9]|warning:|not applied" ~/build.log | grep -v Wvisibility | head -20
+	grep "^AVB: " ~/build.log
 	echo "build rc=$rc (#$(cat "$OUT/.version" 2>/dev/null))"
 	return $rc
 }
 
-cmd_boot() {
+to_fastboot() {
 	local i
 	if [ -e "$TTY" ]; then
 		phone_sh "/lynx/rebootto bootloader" 2 >/dev/null
@@ -85,38 +99,102 @@ cmd_boot() {
 		sleep 2
 	done
 	fastboot devices | grep -q . || die "no fastboot device"
+}
+
+DEV_DTB="$OUT/arch/arm64/boot/dts/exynos/google/gs201-lynx-dev.dtb"
+FLASHED="$WS/build/dtb-flashed-b.sha256"	# DTB last written to vendor_kernel_boot_b
+
+cmd_boot() {
+	to_fastboot
+	# our DTB is only in slot b; with the stock DT of slot a the kernel hangs early
+	fastboot getvar current-slot 2>&1 | grep -q "current-slot: b" ||
+		die "slot b is not active: run 'fastboot set_active b', then lx boot"
+	[ "$(sha256sum < "$DEV_DTB")" = "$(cat "$FLASHED" 2>/dev/null)" ] ||
+		echo "lx: WARNING: the DTB in slot b is not the one just built (lx dtbflash)" >&2
 	fastboot boot "$OUT/boot-lynx.img" || die "fastboot boot failed"
 	wait_net 90
 }
 
-cmd_patch() {
+cmd_dtbflash() {
+	WS="$WS" OUT="$OUT" "$REPO/scripts/mk-dtb-images.sh" || die "packing failed"
+	to_fastboot
+	fastboot flash vendor_kernel_boot_b "$OUT/vendor_kernel_boot-lynx.img" || die "flash failed"
+	sha256sum < "$DEV_DTB" > "$FLASHED"
+	fastboot set_active b
+}
+
+cmd_check() {
+	export PATH="$WS/tools/dtschema/bin:$PATH"
+	local mk=(make "O=$(realpath "$OUT")" ARCH=arm64 LLVM=1 -j"$(nproc)") f rc=0
 	cd "$KSRC" || die "no mainline tree"
-	git diff -- . ':!drivers/clk/samsung/clk-gs201.c' \
-		':!include/dt-bindings/clock/google,gs201.h' \
-		':!include/dt-bindings/clock/google,gs201-acpm.h' \
-		> "$REPO/dev/patches/0001-dev-boot-instrumentation.patch"
-	echo "patch: $(grep -c '^diff --git' "$REPO/dev/patches/0001-dev-boot-instrumentation.patch") files"
-	echo "untracked new files need 'git add -N' first:"
-	git status --short | grep '^??' || echo "  (none)"
+	if [ "${1:-}" = -b ]; then
+		f=$(git diff --name-only -- Documentation/devicetree/bindings \
+			| sed 's|Documentation/devicetree/bindings/||' | paste -sd:)
+		"${mk[@]}" dt_binding_check DT_SCHEMA_FILES="$f" > ~/dtcheck.log 2>&1 || rc=1
+		grep -vE "^  [A-Z]|make\[|^make" ~/dtcheck.log
+		echo "bindings: rc=$rc ($(tr : '\n' <<<"$f" | wc -l) files, log ~/dtcheck.log)"
+	fi
+	# make skips the check when the dtb is up to date, which would look clean
+	rm -f "$OUT/arch/arm64/boot/dts/exynos/google/gs201-lynx.dtb"
+	"${mk[@]}" CHECK_DTBS=y exynos/google/gs201-lynx.dtb > ~/dtbcheck.log 2>&1 || rc=1
+	grep -E "Warning|gs201-lynx.dtb:" ~/dtbcheck.log | sed 's|.*/gs201-lynx.dtb: ||'
+	echo "dtb: rc=$rc (log ~/dtbcheck.log)"
+	return $rc
+}
+
+# files that only carry debug / lab code: never sent upstream
+DEV_FILES=(
+	arch/arm64/include/asm/dev_progress.h
+	arch/arm64/kernel/head.S
+	arch/arm64/kernel/pi/map_kernel.c
+	arch/arm64/kernel/setup.c
+	drivers/soc/samsung/Makefile
+	drivers/soc/samsung/gs201-dss-dev.c
+	init/main.c
+	kernel/panic.c
+)
+
+cmd_patch() {
+	local pd="$REPO/dev/patches" f synced=() new bad
+	cd "$KSRC" || die "no mainline tree"
+	# build-kernel.sh copies these from repo/, so they are not part of a patch
+	for f in "$REPO"/dts/*.dts*; do
+		synced+=(":!arch/arm64/boot/dts/exynos/google/$(basename "$f")")
+	done
+	while read -r f; do synced+=(":!${f#./}"); done < <(cd "$REPO/kernel" && find . -type f)
+
+	new=$(git status --short -- . "${synced[@]}" | grep '^??')
+	[ -z "$new" ] || die "untracked files, 'git add -N' them (or delete) first:
+$new"
+	git diff -- . "${synced[@]}" "${DEV_FILES[@]/#/:!}" > "$pd/0001-gs201-upstream.patch"
+	git diff -- "${DEV_FILES[@]}" > "$pd/0002-dev-debug.patch"
+	bad=$(grep -nE '^\+.*(dev_progress|dev_lynx|LYNX|DEV ONLY|DEV\(lynx\)|DEV stage)' "$pd/0001-gs201-upstream.patch")
+	for f in 0001-gs201-upstream 0002-dev-debug; do
+		echo "$f.patch: $(grep -c '^diff --git' "$pd/$f.patch") files"
+	done
+	[ -z "$bad" ] || die "debug code in the upstream patch (move it to a DEV_FILES file):
+$bad"
 }
 
 cmd_grep() {
 	local where="all"
-	case "${1:-}" in -m) where=m; shift;; -d) where=d; shift;; -r) where=r; shift;; esac
+	case "${1:-}" in -m) where=m; shift;; -d) where=d; shift;; -D) where=D; shift;; -r) where=r; shift;; esac
 	local pat="${1:?pattern}" glob="${2:-}"
-	local dirs=()
+	local dirs=() ds=("$DS"/google-modules/{soc/gs,display/samsung,display/common,bms} "$DS"/devices/google/{gs201,lynx})
 	case $where in
 	m) dirs=("$KSRC");;
-	d) dirs=("$WS/ds-gs" "$WS/ds-gs201" "$WS/ds-lynx");;
+	d) dirs=("${ds[@]}");;
+	D) mapfile -t dirs < <(find "$DS/google-modules" "$DS/devices/google" -maxdepth 3 -name .git -printf '%h\n' | sort);;
 	r) dirs=("$REPO");;
-	all) dirs=("$KSRC" "$WS/ds-gs" "$WS/ds-gs201" "$WS/ds-lynx" "$REPO");;
+	all) dirs=("$KSRC" "${ds[@]}" "$REPO");;
 	esac
 	for d in "${dirs[@]}"; do
+		local tag="${d#"$DS"/}"; tag="${tag#"$WS"/kernel/}"; tag="${tag#"$WS"/}"
 		if git -C "$d" rev-parse --git-dir >/dev/null 2>&1; then
 			git -C "$d" grep -n -I -e "$pat" -- ${glob:+"$glob"} 2>/dev/null
 		else
 			(cd "$d" && grep -rnI -e "$pat" . ${glob:+--include="$glob"} 2>/dev/null)
-		fi | sed "s|^|$(basename "$d"):|" | head -40
+		fi | sed "s|^|$tag:|" | head -40
 	done
 }
 
@@ -125,8 +203,11 @@ build) cmd_build ;;
 boot) cmd_boot ;;
 up) cmd_build && cmd_boot ;;
 sh) shift; phone_sh "${1:?command}" "${2:-3}" ;;
+check) shift; cmd_check "$@" ;;
 patch) cmd_patch ;;
+dtbflash) cmd_dtbflash ;;
+dtbimg) WS="$WS" OUT="$OUT" "$REPO/scripts/mk-dtb-images.sh" ;;
 grep) shift; cmd_grep "$@" ;;
-where) ls -l "$WS" ;;
-*) sed -n '2,15p' "$0"; exit 1 ;;
+where) ls -ld "$WS"/* "$WS"/{kernel,build,tools,firmware}/* ;;
+*) sed -n '2,22p' "$0"; exit 1 ;;
 esac

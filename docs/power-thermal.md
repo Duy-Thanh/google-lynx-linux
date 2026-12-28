@@ -44,3 +44,12 @@ the APM TMU (tz_control, thresholds, interrupts): not used yet.
 
 - MIF/INT devfreq, GPU DVFS (needs Panthor, P5).
 - RTC alarm (needs PMIC irq domain), suspend.
+
+## No charging from a "default USB" Type-C source (found on #143)
+
+On a source that advertises only default USB current (Rp default), TCPM reports
+0 mA unless the TCPC driver has `get_current_limit`, which `tcpci_maxim` lacks.
+`max77759_charger` then sets `CHG_CNFG_00` mode 0 (off): VBUS is valid, but the
+phone runs from the battery (about -390 mA idle). Sources with Rp 1.5 A / 3 A
+charge normally. Needs BC1.2 detection or the 500 mA granted at USB enumeration
+(dwc3 `vbus_draw`).

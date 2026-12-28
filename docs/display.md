@@ -1,0 +1,105 @@
+# Display: survey before the real DRM driver (2026-12-28)
+
+Sources: registers read on the phone (kernel #177, state left by ABL), the
+downstream `google-modules/display/samsung` (cal_9845 + cal_9855 overrides for
+gs201), `panel-samsung-s6e3fc5.c`, mainline 7.4-rc6 `drivers/gpu/drm`.
+
+## Pipeline used by ABL
+
+    framebuffer 0xfac00000 -> DPP0 (DMA 0x1c0b0000) -> DECON0 (0x1c240000)
+      -> DSC, 2 slices -> DSIM0 (0x1c2c0000) -> D-PHY (0x1c2e0100) -> s6e3fc5
+
+| Read back | Value | Meaning |
+|---|---|---|
+| DECON0 version 0x000 | 0x06020000 | |
+| DECON0 GLOBAL_CON 0x020 | 0x113 | command mode, enabled |
+| DECON0 TRIG_CON 0x030 | 0x3070 | HW (TE) trigger off and masked by ABL |
+| DSIM0 version 0x000 | 0x02060000 | |
+| DSIM0 RESOL 0x03c | 0x09600168 | 2400 lines, 360 = 1080 / 3: compressed (DSC 24 -> 8 bpp) |
+| DSIM0 CPRS_CTRL 0x074 | 0xa | 2 slices, multi-slice packet |
+| DSIM0 SLICE01 0x078 | 0x021c021c | 540 + 540 pixels |
+| TE pin gpp0-3 | function 2 | already routed to DECON |
+
+Panel: 4 lanes, HS clock 1102 MHz (PMSK 2/0xb3/2/0x5cab), 60/90 Hz, brightness
+0-4095 through DCS, reset gpa7-1, VCI = S2MPG12 LDO27, VDDI = S2MPG13 BUCKA.
+
+## What mainline has
+
+| Block | Mainline | Verdict |
+|---|---|---|
+| DECON | exynos7_drm_decon.c, exynos5433_drm_decon.c: older register layouts; exynos7 is video mode only | new driver |
+| DPP (one DMA + pixel processor per layer) | none | new driver |
+| DSC encoder in DECON | none; common code in drm_dsc_helper | new, with the common helper |
+| DSIM | bridge/samsung-dsim.c, table driven per SoC (exynos7870 is closest) | extend: new register offsets, DSC, fractional PLL |
+| MIPI D-PHY | phy-exynos-mipi-video.c only switches power/isolation | extend or new; the timing registers are in the DSIM node downstream |
+| Panel | s6e3fc2x01, s6e3ha8 as models | new panel driver |
+| CMU_DPU | clk-gs101.c has one (not for gs201) | add CMU_DPU + CMU_DISP to clk-gs201.c |
+| Power domains | none for gs201 | keep on (pd_ignore_unused) at first |
+| SysMMU | 3 DPU SysMMUs, bypassed by ABL | contiguous buffers first |
+
+No gs101 DECON/DPP driver was found in this tree or in a short web search
+(not a full lore.kernel.org search). gs101 upstream uses simple-framebuffer and
+has the same masked-trigger problem.
+
+## Plan
+
+1. CMU_DPU, CMU_DISP: done (#178, DTB flashed 2026-12-28). Both run at
+   399.36 MHz (DISP/DPU NOC), pclk 199.68 MHz; ABL had already enabled automatic
+   clock gating; the driver adds DRCG (DPU 0x81ffffff, DISP 0x80003ffe read
+   back). 60 frames/s, no oops.
+2. DECON + DPP DRM driver that takes over the running pipeline: ABL keeps DSIM,
+   DSC and panel set up, the driver only changes the framebuffer address and
+   waits for frame start/done. Goal: KMS with page flips, no simpledrm.
+   - 2.1 interrupts: done (#179, DTB flashed 2026-12-28), gs101_drm_decon.c and
+     gs101_drm_dpp.c. In 5 s: 302 frames, 302 frame-start, 301 frame-done, 301 DPP
+     frame-done, 0 errors, also while scrolling the console.
+   - 2.2 change the DMA address: done (#181): 600 page flips in 9987 ms, interval
+     16.63..16.70 ms, the DPP shadow address follows every time, 0 errors.
+     Buffers from the default CMA area (32 MiB at 0xfdc00000). DPP address
+     register + DECON SHD_REG_UP_REQ (windows + global), taken over at frame start.
+   - 2.3 DRM/KMS: done (#183). exynos-drm with one CRTC, one XRGB8888 plane and a
+     fixed 1080x2400@60 DSI connector; fbcon runs on it, simpledrm is gone. ABL uses
+     DECON window 5 in copy mode, so alpha is ignored. `kmsflip` (dev/tools, no
+     libdrm): 600 page flips in 9.977 s, interval 16.64..16.67 ms, 0 errors.
+     Limits: window, format, DSC, DSIM and panel stay as ABL set them; turning the
+     CRTC off only stops new frames, the panel keeps the last picture; the trigger
+     always runs, so 60 frames/s even when idle.
+3. DSIM command path + panel driver: read the panel ID, then brightness.
+   Done (#184, #185): panel ID 4e 80 80, brightness 20/300/2047 written and read
+   back, fb blank/unblank stops and restarts the frames, page flips stay at 60 Hz.
+     Limits: blank only sends display off, the panel stays powered; DSC, D-PHY and
+     the panel init sequence are still what ABL left.
+4. Full init: DSC, D-PHY, panel power on/off.
+   4.1 Done (#186): S2MPG13 regulator driver. All 42 outputs read inside the
+       downstream ranges, BUCKA (panel VDDI) 1.85 V. BUCKA is always on, also
+       downstream, so panel power off = reset (gpa7-1) + LDO27.
+   4.2 Done (#188): far_alive pinctrl node, panel reset-gpios = gpa7-1. The
+       bootloader leaves the pin not driven as an output and it reads high (reset
+       released); the driver does not change it.
+   4.3a/b Done (#189): sleep in/out, and reset + full panel init, on every
+       unprepare/prepare. The PPS made by the DRM DSC helpers is byte for byte
+       the downstream one. 60 frames/s again after each cycle.
+   4.3c DSIM + D-PHY setup by Linux, then LDO27 off. Source: downstream
+       cal_9845/dsim_reg.c (the one gs201 builds; cal_9865 is Zuma).
+       c1 done: dev/tools/dphy_expect.py computes 84 DSIM/D-PHY registers and
+       compares them with ABL's: 81 match, the whole D-PHY among them. ABL
+       differs in CONFIG (0x04887cff: burst and HSE bits, video mode only) and in
+       the TE timers (0x84 = 0x40, 0x88 = 0x2a82306d).
+       c2 done (#198): the link is turned off with the output and set up again by
+       phy-gs101-mipi-dphy.c + gs101_drm_dsim.c, 20 cycles and page flips clean.
+       What it took:
+       - CONFIG.CPRS_EN is ignored until SFR_CTRL.SHADOW_EN is set;
+       - the DECON fetches a frame ahead, so it has to be stopped before the link
+         goes down and started before the panel sends TE (DSIM then takes no
+         command until it got a frame);
+       - the lane reset is at 0x1c221008 (sysreg_disp + 0x1008), not 0x1c220008.
+         With the wrong one the panel reports error 0x8004 (EoT sync).
+       c3 done (#199): the panel driver turns VCI (LDO27) off with the panel and
+       on again before the reset, 20 cycles clean. VDDI (BUCKA) stays on.
+5. 90 Hz: 5a done (#203), a second mode in the panel driver; 60 Hz stays the
+   default and a switch is a full modeset. Measured with `kmsflip N Hz`:
+   16.65-16.68 ms at 60 Hz, 11.07-11.10 ms at 90 Hz, 10 switches each way, 0
+   errors. Same link rate and DPU clock. Looks right on the
+   phone. 5c (switch without blanking) is open: struct drm_panel_funcs has no
+   callback for it, so it needs a change of the DRM core first.
+6. Power domains, SysMMU. (Touch was done first, see touch.md.)

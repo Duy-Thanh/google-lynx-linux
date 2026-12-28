@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * DEV ONLY - NOT FOR UPSTREAM.
+ * gs201-lynx.dts plus the lab command line. This is the DTB packed into
+ * vendor_kernel_boot (scripts/mk-dtb-images.sh); ABL appends its own cmdline
+ * to these bootargs.
+ */
+
+#include "gs201-lynx.dts"
+
+/ {
+	chosen {
+		/* lynx.nfsroot: /lynx/init mounts it over NCM and chroots the shells into it */
+		/*
+		 * Must come first: the stock vendor_boot cmdline that ABL appends has
+		 * earlycon=exynos4210,0x10A00000 without mmio32, whose byte accesses
+		 * hang this UART; once one earlycon is up, a second is ignored. A
+		 * bare "earlycon" is not enough: with ACPI built in it is handled
+		 * only after all early parameters.
+		 */
+		bootargs = "earlycon=gs101,mmio32,0x10a00000 pd_ignore_unused panic=5 rdinit=/lynx/init lynx.nfsroot=10.15.19.1:/srv/lynx";
+	};
+};

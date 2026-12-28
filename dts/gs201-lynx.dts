@@ -10,6 +10,7 @@
 
 /dts-v1/;
 
+#include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/usb/pd.h>
 #include "gs201.dtsi"
@@ -18,8 +19,9 @@
 	model = "Google Pixel 7a";
 	compatible = "google,gs201-lynx", "google,gs201";
 
-	/* ABL selects the SoC DTB by this (stock value); unused while booting the built-in DTB */
-	soc_id = <0x09855001>;
+	aliases {
+		serial0 = &serial_0;
+	};
 
 	/*
 	 * DEV stage 3a-5: reboot reasons for ABL in the MAX77759 nvmem, values
@@ -35,34 +37,13 @@
 	};
 
 	chosen {
-		/* With the built-in DTB the boot.img cmdline is NOT used: this is the cmdline */
-		/*
-	 * add ufs_exynos.dev_probe=0 to skip UFS at boot if it ever breaks again;
-	 * lynx.nfsroot: /lynx/init mounts it over NCM and chroots the shells into it
-	 */
-	bootargs = "clk_ignore_unused pd_ignore_unused panic=5 rdinit=/lynx/init lynx.nfsroot=10.15.19.1:/srv/lynx";
+		/* Bootloader expects bootargs specified otherwise it crashes */
+		bootargs = "";
+		stdout-path = "serial0:115200n8";
 	};
 
-	/* 8 GiB LPDDR5: 0x80000000-0xffffffff and 0x880000000-0x9ffffffff */
-	memory@80000000 {
-		device_type = "memory";
-		reg = <0x0 0x80000000 0x80000000>,
-		      <0x8 0x80000000 0x80000000>,
-		      <0x9 0x00000000 0x80000000>,
-		      <0x9 0x80000000 0x80000000>;
-	};
+	/* memory nodes are added by the bootloader */
 
-	/*
-	 * DEV: USB supplies are left on by ABL. Until the S2MPG12 (ACPM) regulators
-	 * exist, describe them with one always-on placeholder. USB clocks come from
-	 * CMU_HSI0 (real gates since DEV stage 2c).
-	 */
-	reg_usb_dummy: regulator-usb-dummy {
-		compatible = "regulator-fixed";
-		regulator-name = "usb_dummy";
-		regulator-always-on;
-		regulator-boot-on;
-	};
 };
 
 &reserved_memory {
@@ -106,15 +87,7 @@
 		no-map;
 	};
 
-	pkvm_guest_firmware@b5000000 {
-		reg = <0x0 0xb5000000 0xc0000>;
-		no-map;
-	};
-
-	sec_dram@b7200000 {
-		reg = <0x0 0xb7200000 0x8e00000>;
-		no-map;
-	};
+	/* pkvm_guest_firmware, sec_dram and sec_pt are added by the bootloader */
 
 	seclog@c3000000 {
 		reg = <0x0 0xc3000000 0x80000>;
@@ -148,11 +121,6 @@
 
 	dss_log_itmon@dda10000 {
 		reg = <0x0 0xdda10000 0x10000>;
-		no-map;
-	};
-
-	sec_pt@e0000000 {
-		reg = <0x0 0xe0000000 0x3800000>;
 		no-map;
 	};
 
@@ -209,6 +177,60 @@
 	clock-frequency = <24576000>;
 };
 
+&decon0 {
+	status = "okay";
+};
+
+&dpp0 {
+	status = "okay";
+};
+
+&dsim0 {
+	status = "okay";
+
+	panel@0 {
+		compatible = "samsung,s6e3fc5";
+		reg = <0>;
+		vci-supply = <&s2mpg12_ldo27m>;
+		vddi-supply = <&s2mpg13_bucka>;
+		reset-gpios = <&gpa7 1 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&pinctrl_far_alive {
+	touch_irq: touch-irq-pins {
+		samsung,pins = "gpa7-0";
+		samsung,pin-function = <GS101_PIN_FUNC_EINT>;
+		samsung,pin-pud = <GS101_PIN_PULL_NONE>;
+		samsung,pin-drv = <GS101_PIN_DRV_2_5_MA>;
+	};
+};
+
+&usi0 {
+	samsung,mode = <USI_MODE_SPI>;
+	status = "okay";
+};
+
+&spi_0 {
+	cs-gpios = <&gpp20 3 GPIO_ACTIVE_LOW>;
+	num-cs = <1>;
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "goodix,gt9895", "goodix,gt9916";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+		interrupts-extended = <&gpa7 0 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-0 = <&touch_irq>;
+		pinctrl-names = "default";
+		reset-gpios = <&gpp23 2 GPIO_ACTIVE_LOW>;
+		avdd-supply = <&s2mpg12_ldo26m>;
+		vddio-supply = <&s2mpg12_ldo25m>;
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <2400>;
+	};
+};
+
 &usbdrd31_phy {
 	/* real CMU_HSI0 gates (DEV stage 2c); ref = 19.2 MHz, matches SSPPLLCTL FSEL */
 	clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_ACLK_PHYCTRL>,
@@ -217,12 +239,12 @@
 		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_CTRL_IPCLKPORT_PCLK>,
 		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USBDPPHY_SCL_APB_PCLK>;
 	clock-names = "phy", "ref", "ctrl_aclk", "ctrl_pclk", "scl_pclk";
-	pll-supply = <&reg_usb_dummy>;
-	dvdd-usb20-supply = <&reg_usb_dummy>;
-	vddh-usb20-supply = <&reg_usb_dummy>;
-	vdd33-usb20-supply = <&reg_usb_dummy>;
-	vdda-usbdp-supply = <&reg_usb_dummy>;
-	vddh-usbdp-supply = <&reg_usb_dummy>;
+	pll-supply = <&s2mpg12_ldo8m>;
+	dvdd-usb20-supply = <&s2mpg12_ldo8m>;
+	vddh-usb20-supply = <&s2mpg12_ldo9m>;
+	vdd33-usb20-supply = <&s2mpg12_ldo10m>;
+	vdda-usbdp-supply = <&s2mpg12_ldo8m>;
+	vddh-usbdp-supply = <&s2mpg12_ldo9m>;
 	/*
 	 * Type-C orientation switch: on detach (orientation NONE) the PHY driver
 	 * drops UTMI FORCE_VBUSVALID/BVALID, on attach it forces them again, so
@@ -245,6 +267,8 @@
 		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_LINK_IPCLKPORT_ACLK>,
 		 <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_UASC_HSI0_LINK_IPCLKPORT_PCLK>;
 	clock-names = "bus_early", "susp_clk", "link_aclk", "link_pclk";
+	vdd10-supply = <&s2mpg12_ldo8m>;
+	vdd33-supply = <&s2mpg12_ldo10m>;
 	status = "okay";
 };
 
@@ -401,5 +425,89 @@
 		compatible = "samsung,s2mpg12-pmic";
 		interrupts-extended = <&vgpio2ap 0 IRQ_TYPE_LEVEL_HIGH>;
 		wakeup-source;
+
+		regulators {
+			s2mpg12_ldo7m: ldo7m {
+				/* HSI I/O: accessing USB hangs without it, as on gs101 */
+				regulator-name = "vdd_hsi";
+				regulator-min-microvolt = <450000>;
+				regulator-max-microvolt = <950000>;
+				regulator-always-on;
+			};
+
+			s2mpg12_ldo8m: ldo8m {
+				regulator-name = "vdd085_usb";
+				regulator-min-microvolt = <725000>;
+				regulator-max-microvolt = <1300000>;
+				regulator-always-on;
+			};
+
+			s2mpg12_ldo9m: ldo9m {
+				regulator-name = "vdd18_usb";
+				regulator-min-microvolt = <1600000>;
+				regulator-max-microvolt = <1950000>;
+				regulator-always-on;
+			};
+
+			s2mpg12_ldo10m: ldo10m {
+				regulator-name = "vdd33_usb";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3350000>;
+				regulator-always-on;
+			};
+
+			s2mpg12_ldo25m: ldo25m {
+				regulator-name = "vdd18_touch";
+				regulator-min-microvolt = <1600000>;
+				regulator-max-microvolt = <1950000>;
+			};
+
+			s2mpg12_ldo26m: ldo26m {
+				regulator-name = "avdd33_touch";
+				regulator-min-microvolt = <2500000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			s2mpg12_ldo27m: ldo27m {
+				regulator-name = "vci_disp";
+				regulator-min-microvolt = <3025000>;
+				regulator-max-microvolt = <3025000>;
+				regulator-boot-on;
+			};
+		};
 	};
+
+	/* sub PMIC; its events arrive through the main PMIC */
+	pmic-2 {
+		compatible = "samsung,s2mpg13-pmic";
+
+		regulators {
+			s2mpg13_bucka: bucka {
+				/* 1.8 V I/O: panel and speaker amplifiers */
+				regulator-name = "vdd18_sys";
+				regulator-min-microvolt = <1700000>;
+				regulator-max-microvolt = <2100000>;
+				regulator-always-on;
+			};
+		};
+	};
+};
+
+/* debug UART on the USB-C SBU pins */
+&serial_0 {
+	status = "okay";
+};
+
+&usi_uart {
+	samsung,clkreq-on; /* needed for UART mode */
+	status = "okay";
+};
+
+/* the bootloader enables a pull-up on RX, which floats without a debug cable */
+&uart0_bus {
+	samsung,pin-pud = <GS101_PIN_PULL_UP>;
+};
+
+&hsi2c13_bus {
+	samsung,pin-pud = <GS101_PIN_PULL_UP>;
 };

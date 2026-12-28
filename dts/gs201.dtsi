@@ -3,8 +3,6 @@
  * GS201 SoC (Google Tensor G2) - minimal bring-up skeleton
  *
  * Phase 1 draft: CPUs, PSCI, GIC, arch timer, ramoops.
- * No clock/pinctrl/USI drivers yet: the bootloader leaves UART, timer and
- * display clocks running; boot with clk_ignore_unused and earlycon.
  *
  * Sources: downstream kernel/devices/google/gs201 (android-gs-lynx-6.1-android16),
  * structure follows mainline gs101.dtsi.
@@ -69,6 +67,9 @@
 
 	aliases {
 		pinctrl0 = &pinctrl_gpio_alive;
+		pinctrl1 = &pinctrl_far_alive;
+		pinctrl4 = &pinctrl_peric0;
+		pinctrl5 = &pinctrl_peric1;
 	};
 
 	cpus {
@@ -595,10 +596,16 @@
 			};
 		};
 
-        pmu_system_controller: system-controller@18060000 {
-			/* Same PMU block as gs101; secure writes go through EL3 SMC 0x82000504 */
-			compatible = "google,gs101-pmu";
+		pmu_system_controller: system-controller@18060000 {
+			compatible = "google,gs201-pmu", "google,gs101-pmu";
 			reg = <0x18060000 0x10000>;
+			google,pmu-intr-gen-syscon = <&pmu_intr_gen>;
+		};
+
+		pmu_intr_gen: syscon@18070000 {
+			compatible = "google,gs201-pmu-intr-gen",
+				     "google,gs101-pmu-intr-gen", "syscon";
+			reg = <0x18070000 0x10000>;
 		};
 
 		usbdrd31_phy: phy@11200000 {
@@ -614,7 +621,7 @@
 		};
 
 		usbdrd31: usb@11210000 {
-			compatible = "google,gs101-dwusb3";
+			compatible = "google,gs201-dwusb3", "google,gs101-dwusb3";
 			ranges = <0x0 0x11210000 0x10000>;
 			#address-cells = <1>;
 			#size-cells = <1>;
@@ -634,7 +641,6 @@
 		};
 
 		cmu_hsi0: clock-controller@11000000 {
-			/* DEV stage 1: registered read-only, no consumers yet */
 			compatible = "google,gs201-cmu-hsi0";
 			reg = <0x11000000 0x10000>;
 			#clock-cells = <1>;
@@ -645,10 +651,16 @@
 				 <&cmu_top CLK_CLKCMU_HSI0_USB31DRD>,
 				 <&cmu_top CLK_GOUT_CLKCMU_HSI0_USBDPDBG>;
 			clock-names = "oscclk", "bus", "dpgtc", "usb31drd", "usbdpdbg";
+			samsung,sysreg = <&sysreg_hsi0>;
+		};
+
+		sysreg_hsi0: syscon@11020000 {
+			compatible = "google,gs201-hsi0-sysreg", "syscon";
+			reg = <0x11020000 0x10000>;
+			clocks = <&cmu_hsi0 CLK_GOUT_BLK_HSI0_UID_SYSREG_HSI0_IPCLKPORT_PCLK>;
 		};
 
 		cmu_hsi2: clock-controller@14400000 {
-			/* DEV stage 1: registered read-only, no consumers yet */
 			compatible = "google,gs201-cmu-hsi2";
 			reg = <0x14400000 0x10000>;
 			#clock-cells = <1>;
@@ -658,11 +670,64 @@
 				 <&cmu_top CLK_CLKCMU_HSI2_PCIE>,
 				 <&cmu_top CLK_CLKCMU_HSI2_UFS_EMBD>,
 				 <&cmu_top CLK_CLKCMU_HSI2_MMC_CARD>;
-			clock-names = "oscclk", "bus", "pcie", "ufs_embd", "mmc_card";
+			clock-names = "oscclk", "bus", "pcie", "ufs", "mmc";
+			samsung,sysreg = <&sysreg_hsi2>;
+		};
+
+		cmu_peric0: clock-controller@10800000 {
+			compatible = "google,gs201-cmu-peric0";
+			reg = <0x10800000 0x10000>;
+			#clock-cells = <1>;
+
+			clocks = <&ext_24_5m>,
+				 <&cmu_top CLK_CLKCMU_PERIC0_NOC>,
+				 <&cmu_top CLK_CLKCMU_PERIC0_IP>;
+			clock-names = "oscclk", "bus", "ip";
+			samsung,sysreg = <&sysreg_peric0>;
+		};
+
+		sysreg_peric0: syscon@10820000 {
+			compatible = "google,gs201-peric0-sysreg", "syscon";
+			reg = <0x10820000 0x10000>;
+			clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_SYSREG_PERIC0_IPCLKPORT_PCLK>;
+		};
+
+		pinctrl_peric0: pinctrl@10840000 {
+			compatible = "google,gs201-pinctrl";
+			reg = <0x10840000 0x1000>;
+			clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_GPIO_PERIC0_IPCLKPORT_PCLK>;
+			clock-names = "pclk";
+			interrupts = <GIC_SPI 664 IRQ_TYPE_LEVEL_HIGH 0>;
+		};
+
+		usi_uart: usi@10a000c0 {
+			compatible = "google,gs201-usi", "samsung,exynos850-usi";
+			reg = <0x10a000c0 0x20>;
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			clocks = <&cmu_peric0 CLK_CLK_BLK_PERIC0_UID_USI0_UART_IPCLKPORT_PCLK>,
+				 <&cmu_peric0 CLK_CLK_BLK_PERIC0_UID_USI0_UART_IPCLKPORT_IPCLK>;
+			clock-names = "pclk", "ipclk";
+			samsung,sysreg = <&sysreg_peric0 0x1020>;
+			samsung,mode = <USI_MODE_UART>;
+			status = "disabled";
+
+			serial_0: serial@10a00000 {
+				compatible = "google,gs201-uart", "google,gs101-uart";
+				reg = <0x10a00000 0xc0>;
+				clocks = <&cmu_peric0 CLK_CLK_BLK_PERIC0_UID_USI0_UART_IPCLKPORT_PCLK>,
+					 <&cmu_peric0 CLK_CLK_BLK_PERIC0_UID_USI0_UART_IPCLKPORT_IPCLK>;
+				clock-names = "uart", "clk_uart_baud0";
+				pinctrl-0 = <&uart0_bus>;
+				pinctrl-names = "default";
+				interrupts = <GIC_SPI 673 IRQ_TYPE_LEVEL_HIGH 0>;
+				samsung,uart-fifosize = <256>;
+				status = "disabled";
+			};
 		};
 
 		cmu_peric1: clock-controller@10c00000 {
-			/* DEV stage 1: registered read-only, no consumers yet */
 			compatible = "google,gs201-cmu-peric1";
 			reg = <0x10c00000 0x10000>;
 			#clock-cells = <1>;
@@ -671,10 +736,10 @@
 				 <&cmu_top CLK_CLKCMU_PERIC1_NOC>,
 				 <&cmu_top CLK_CLKCMU_PERIC1_IP>;
 			clock-names = "oscclk", "bus", "ip";
+			samsung,sysreg = <&sysreg_peric1>;
 		};
 
 		cmu_misc: clock-controller@10010000 {
-			/* DEV stage 1: registered read-only */
 			compatible = "google,gs201-cmu-misc";
 			reg = <0x10010000 0x10000>;
 			#clock-cells = <1>;
@@ -683,6 +748,13 @@
 				 <&cmu_top CLK_CLKCMU_MISC_NOC>,
 				 <&cmu_top CLK_CLKCMU_MISC_SSS>;
 			clock-names = "oscclk", "bus", "sss";
+			samsung,sysreg = <&sysreg_misc>;
+		};
+
+		sysreg_misc: syscon@10030000 {
+			compatible = "google,gs201-misc-sysreg", "syscon";
+			reg = <0x10030000 0x10000>;
+			clocks = <&cmu_misc CLK_GOUT_BLK_MISC_UID_SYSREG_MISC_IPCLKPORT_PCLK>;
 		};
 
 		watchdog_cl0: watchdog@10060000 {
@@ -724,6 +796,19 @@
 				     <GIC_SPI 802 IRQ_TYPE_LEVEL_HIGH 0>;
 			#thermal-sensor-cells = <1>;
 			samsung,acpm-ipc = <&acpm_ipc>;
+		};
+
+		pinctrl_far_alive: pinctrl@180e0000 {
+			compatible = "google,gs201-pinctrl";
+			reg = <0x180e0000 0x1000>;
+			clocks = <&cmu_apm CLK_GOUT_BLK_APM_UID_APBIF_GPIO_FAR_ALIVE_IPCLKPORT_PCLK>;
+			clock-names = "pclk";
+
+			wakeup-interrupt-controller {
+				compatible = "google,gs201-wakeup-eint",
+					     "samsung,exynos850-wakeup-eint",
+					     "samsung,exynos7-wakeup-eint";
+			};
 		};
 
 		pinctrl_gpio_alive: pinctrl@180d0000 {
@@ -840,13 +925,12 @@
 		};
 
 		sysreg_peric1: syscon@10c20000 {
-			compatible = "google,gs101-peric1-sysreg", "syscon";
+			compatible = "google,gs201-peric1-sysreg", "syscon";
 			reg = <0x10c20000 0x10000>;
 			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_SYSREG_PERIC1_IPCLKPORT_PCLK>;
 		};
 
 		cmu_apm: clock-controller@18000000 {
-			/* DEV stage 1: registered read-only */
 			compatible = "google,gs201-cmu-apm";
 			reg = <0x18000000 0x10000>;
 			#clock-cells = <1>;
@@ -854,6 +938,12 @@
 			clocks = <&ext_24_5m>, <&alv_div2_apm_pll>, <&alv_div4_apm_pll>,
 				 <&alv_div8_apm_pll>, <&alv_div16_apm_pll>;
 			clock-names = "oscclk", "alv_div2", "alv_div4", "alv_div8", "alv_div16";
+			samsung,sysreg = <&sysreg_apm>;
+		};
+
+		sysreg_apm: syscon@18020000 {
+			compatible = "google,gs201-apm-sysreg", "syscon";
+			reg = <0x18020000 0x10000>;
 		};
 
 		ap2apm_mailbox: mailbox@18210000 {
@@ -874,7 +964,7 @@
 		};
 
 		sysreg_hsi2: syscon@14420000 {
-			compatible = "google,gs101-hsi2-sysreg", "syscon";
+			compatible = "google,gs201-hsi2-sysreg", "syscon";
 			reg = <0x14420000 0x10000>;
 			clocks = <&cmu_hsi2 CLK_GOUT_BLK_HSI2_UID_SYSREG_HSI2_IPCLKPORT_PCLK>;
 		};
@@ -922,9 +1012,44 @@
 			status = "disabled";
 		};
 
+		pinctrl_peric1: pinctrl@10c40000 {
+			compatible = "google,gs201-pinctrl";
+			reg = <0x10c40000 0x1000>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_GPIO_PERIC1_IPCLKPORT_PCLK>;
+			clock-names = "pclk";
+			interrupts = <GIC_SPI 683 IRQ_TYPE_LEVEL_HIGH 0>;
+		};
+
+		usi0: usi@10d100c0 {
+			compatible = "google,gs201-usi", "samsung,exynos850-usi";
+			reg = <0x10d100c0 0x20>;
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			clocks = <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI0_USI_IPCLKPORT_PCLK>,
+				 <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI0_USI_IPCLKPORT_IPCLK>;
+			clock-names = "pclk", "ipclk";
+			samsung,sysreg = <&sysreg_peric1 0x1000>;
+			status = "disabled";
+
+			spi_0: spi@10d10000 {
+				compatible = "google,gs201-spi", "google,gs101-spi";
+				reg = <0x10d10000 0x30>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				clocks = <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI0_USI_IPCLKPORT_PCLK>,
+					 <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI0_USI_IPCLKPORT_IPCLK>;
+				clock-names = "spi", "spi_busclk0";
+				interrupts = <GIC_SPI 690 IRQ_TYPE_LEVEL_HIGH 0>;
+				pinctrl-0 = <&spi0_bus>;
+				pinctrl-names = "default";
+				status = "disabled";
+			};
+		};
+
 		usi13: usi@10d600c0 {
 			/* downstream: hsi2c_13, samsung,usi-phandle = sysreg_peric1 (0x10c21000) + 0x14 */
-			compatible = "google,gs101-usi", "samsung,exynos850-usi";
+			compatible = "google,gs201-usi", "samsung,exynos850-usi";
 			reg = <0x10d600c0 0x20>;
 			ranges;
 			#address-cells = <1>;
@@ -936,7 +1061,7 @@
 			status = "disabled";
 
 			hsi2c_13: i2c@10d60000 {
-				compatible = "google,gs101-hsi2c",
+				compatible = "google,gs201-hsi2c",
 					     "samsung,exynosautov9-hsi2c";
 				reg = <0x10d60000 0xc0>;
 				#address-cells = <1>;
@@ -945,10 +1070,113 @@
 					 <&cmu_peric1 CLK_CLK_BLK_PERIC1_UID_USI13_USI_IPCLKPORT_PCLK>;
 				clock-names = "hsi2c", "hsi2c_pclk";
 				interrupts = <GIC_SPI 695 IRQ_TYPE_LEVEL_HIGH 0>;
-				/* TODO: pinctrl (gpp25-0/1); DEV relies on the ABL pin setup */
+				pinctrl-0 = <&hsi2c13_bus>;
+				pinctrl-names = "default";
 				status = "disabled";
 			};
 		};
+
+		cmu_dpu: clock-controller@1c000000 {
+			compatible = "google,gs201-cmu-dpu";
+			reg = <0x1c000000 0x10000>;
+			#clock-cells = <1>;
+
+			clocks = <&ext_24_5m>,
+				 <&cmu_top CLK_CLKCMU_DPU_NOC>;
+			clock-names = "oscclk", "bus";
+			samsung,sysreg = <&sysreg_dpu>;
+		};
+
+		sysreg_dpu: syscon@1c020000 {
+			compatible = "google,gs201-dpu-sysreg", "syscon";
+			reg = <0x1c020000 0x10000>;
+			clocks = <&cmu_dpu CLK_GOUT_BLK_DPU_UID_SYSREG_DPU_IPCLKPORT_PCLK>;
+		};
+
+		dpp0: display-pre-processor@1c0b0000 {
+			compatible = "google,gs201-dpp";
+			reg = <0x1c0b0000 0x1000>,
+			      <0x1c0d0000 0x1000>,
+			      <0x1c0e0000 0x1000>;
+			reg-names = "dma", "dpp", "hdr";
+			interrupts = <GIC_SPI 262 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 271 IRQ_TYPE_LEVEL_HIGH 0>;
+			interrupt-names = "dma", "dpp";
+			clocks = <&cmu_dpu CLK_GOUT_BLK_DPU_UID_DPUF_IPCLKPORT_ACLK_DMA>,
+				 <&cmu_dpu CLK_GOUT_BLK_DPU_UID_DPUF_IPCLKPORT_ACLK_DPP>,
+				 <&cmu_dpu CLK_GOUT_BLK_DPU_UID_AD_APB_DPU_DMA_IPCLKPORT_PCLKM>;
+			clock-names = "dma", "dpp", "apb";
+			status = "disabled";
+		};
+
+		cmu_disp: clock-controller@1c200000 {
+			compatible = "google,gs201-cmu-disp";
+			reg = <0x1c200000 0x10000>;
+			#clock-cells = <1>;
+
+			clocks = <&ext_24_5m>,
+				 <&cmu_top CLK_CLKCMU_DISP_NOC>;
+			clock-names = "oscclk", "bus";
+			samsung,sysreg = <&sysreg_disp>;
+		};
+
+		sysreg_disp: syscon@1c220000 {
+			compatible = "google,gs201-disp-sysreg", "syscon";
+			reg = <0x1c220000 0x10000>;
+			clocks = <&cmu_disp CLK_GOUT_BLK_DISP_UID_SYSREG_DISP_IPCLKPORT_PCLK>;
+		};
+
+		decon0: display-controller@1c240000 {
+			compatible = "google,gs201-decon";
+			reg = <0x1c240000 0x1000>,
+			      <0x1c250000 0x6000>,
+			      <0x1c260000 0x10000>,
+			      <0x1c270000 0x6000>;
+			reg-names = "main", "win", "sub", "wincon";
+			interrupts = <GIC_SPI 241 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 240 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 239 IRQ_TYPE_LEVEL_HIGH 0>;
+			interrupt-names = "frame-start", "frame-done", "extra";
+			clocks = <&cmu_disp CLK_GOUT_BLK_DISP_UID_DPUB_IPCLKPORT_ACLK_DECON>,
+				 <&cmu_disp CLK_GOUT_BLK_DISP_UID_AD_APB_DECON_MAIN_IPCLKPORT_PCLKM>;
+			clock-names = "decon", "apb";
+			google,dpps = <&dpp0>;
+			status = "disabled";
+
+			port {
+				decon0_out: endpoint {
+					remote-endpoint = <&dsim0_in>;
+				};
+			};
+		};
+
+		dsim0: dsi@1c2c0000 {
+			compatible = "google,gs201-dsim";
+			reg = <0x1c2c0000 0x300>;
+			interrupts = <GIC_SPI 250 IRQ_TYPE_LEVEL_HIGH 0>;
+			phys = <&mipi_dphy0>;
+			phy-names = "dphy";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			port {
+				dsim0_in: endpoint {
+					remote-endpoint = <&decon0_out>;
+				};
+			};
+		};
+		mipi_dphy0: phy@1c2e0100 {
+			compatible = "google,gs201-mipi-dphy";
+			reg = <0x1c2e0100 0x700>,
+			      <0x1c2e0000 0x100>;
+			reg-names = "phy", "bias";
+			clocks = <&ext_24_5m>;
+			clock-names = "ref";
+			#phy-cells = <0>;
+			samsung,sysreg = <&sysreg_disp>;
+		};
+
 
 		cmu_top: clock-controller@1e080000 {
 			/* DEV stage 1: registered read-only, no consumers yet */
@@ -970,3 +1198,5 @@
 		   <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_LOW) 0>;
 	};
 };
+
+#include "gs201-pinctrl.dtsi"
