@@ -1567,6 +1567,44 @@ index d5f1e73e0..f00225a20 100644
  	{ }
  };
  MODULE_DEVICE_TABLE(platform, acpm_clk_id);
+diff --git a/drivers/clk/samsung/clk.c b/drivers/clk/samsung/clk.c
+index a3b251fb6..53de78f70 100644
+--- a/drivers/clk/samsung/clk.c
++++ b/drivers/clk/samsung/clk.c
+@@ -13,6 +13,7 @@
+ #include <linux/clk-provider.h>
+ #include <linux/io.h>
+ #include <linux/mfd/syscon.h>
++#include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/regmap.h>
+ #include <linux/syscore_ops.h>
+@@ -498,10 +499,24 @@ void samsung_en_dyn_root_clk_gating(struct device_node *np,
+ 				    const struct samsung_cmu_info *cmu,
+ 				    bool cmu_has_pm)
+ {
++	struct device_node *sysreg_np;
++
+ 	if (!ctx->auto_clock_gate)
+ 		return;
+ 
+-	ctx->sysreg = syscon_regmap_lookup_by_phandle(np, "samsung,sysreg");
++	/*
++	 * The sysreg clock is a gate of this very CMU. Do not let the regmap
++	 * manage it: it would stay prepared forever, and with it this CMU would
++	 * never runtime suspend and its power domain never turn off. In auto
++	 * clock gating mode the hardware ungates the clock on register access.
++	 */
++	sysreg_np = of_parse_phandle(np, "samsung,sysreg", 0);
++	if (sysreg_np)
++		ctx->sysreg = device_node_to_regmap(sysreg_np);
++	else
++		ctx->sysreg = ERR_PTR(-ENODEV);
++	of_node_put(sysreg_np);
++
+ 	if (IS_ERR(ctx->sysreg)) {
+ 		pr_warn("%pOF: Unable to get CMU sysreg\n", np);
+ 		ctx->sysreg = NULL;
 diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
 index a575caf87..e07babaaa 100644
 --- a/drivers/firmware/samsung/exynos-acpm.c

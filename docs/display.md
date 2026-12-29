@@ -130,10 +130,19 @@ has the same masked-trigger problem.
    long as the syscon driver keeps the sysreg clocks prepared.
    The CMU save lists hold every register the downstream driver saves,
    CONTROLLER_OPTION and the QCH_CON registers included.
-   6c4 described, NOT TESTED yet (needs the new DTB): pd_disp (0x2280), pd_dpu
-   (0x2200, child of pd_disp), their D_TZPCs, three S2MPUs. DECON, DSIM and the
-   D-PHY are in DISP, the DPP is in DPU; the downstream DT puts all of the DECON
-   node in pd_dpu, here the runtime PM link from DECON to the DPP does the same.
-   DEV: gs201-lynx-dev.dts removes the clocks of sysreg_dpu/sysreg_disp. The
-   proper fix belongs in the syscon driver (no clock prepared while idle).
+   6c4 done (#210, DTB flashed): pd_disp (0x2280), pd_dpu (0x2200, child of
+   pd_disp), their D_TZPCs, three S2MPUs. DECON, DSIM and the D-PHY are in DISP,
+   the DPP is in DPU; the downstream DT puts all of the DECON node in pd_dpu,
+   here the runtime PM link from DECON to the DPP does the same.
+   With the display off both domains read off (status 0) and it comes back at 60
+   and 90 Hz, 20 more off/on cycles without errors. Against the bootloader dump 3
+   of 465 registers differ: the two initial_dec_delay above and DPP_COM_LC_CON
+   (0x1c0d0020), which the bootloader had set to 1 and is 0 after a power cycle.
+   Never read a register of these blocks while the display is off: they have no
+   power then. Power saving not measured: the phone was on the charger.
+   The sysreg clocks: a syscon regmap keeps its clock prepared forever, which
+   would keep the CMU and the domain on. clk/samsung/clk.c now creates the regmap
+   of the sysreg without clock handling (device_node_to_regmap()); the clock is a
+   gate of the same CMU and the hardware ungates it on access. This replaces the
+   DEV removal of the clocks properties from the dev DTS (#211, DTB flashed).
 7. SysMMU. (Touch was done first, see touch.md.)
