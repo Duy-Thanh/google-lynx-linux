@@ -41,10 +41,10 @@ index b5977e20f..59e77343e 100644
          - ect
 diff --git a/Documentation/devicetree/bindings/clock/google,gs201-clock.yaml b/Documentation/devicetree/bindings/clock/google,gs201-clock.yaml
 new file mode 100644
-index 000000000..169e3a479
+index 000000000..c3e8825d6
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/clock/google,gs201-clock.yaml
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,277 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -80,6 +80,7 @@ index 000000000..169e3a479
 +      - google,gs201-cmu-apm
 +      - google,gs201-cmu-disp
 +      - google,gs201-cmu-dpu
++      - google,gs201-cmu-g3d
 +      - google,gs201-cmu-hsi0
 +      - google,gs201-cmu-hsi2
 +      - google,gs201-cmu-misc
@@ -120,7 +121,9 @@ index 000000000..169e3a479
 +      properties:
 +        compatible:
 +          contains:
-+            const: google,gs201-cmu-top
++            enum:
++              - google,gs201-cmu-g3d
++              - google,gs201-cmu-top
 +    then:
 +      properties:
 +        samsung,sysreg: false
@@ -187,6 +190,28 @@ index 000000000..169e3a479
 +          items:
 +            - const: oscclk
 +            - const: bus
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-cmu-g3d
++
++    then:
++      properties:
++        clocks:
++          items:
++            - description: External reference clock (24.576 MHz)
++            - description: Shader clock while the PLL is not used (from CMU_TOP)
++            - description: L2 clock while the PLL is not used (from CMU_TOP)
++            - description: Bus clock (from CMU_TOP)
++
++        clock-names:
++          items:
++            - const: oscclk
++            - const: switch
++            - const: glb
++            - const: nocd
 +
 +  - if:
 +      properties:
@@ -682,7 +707,7 @@ index e68f9c3ca..1ffebf97c 100644
    shmem:
      description:
 diff --git a/Documentation/devicetree/bindings/gpu/arm,mali-valhall-csf.yaml b/Documentation/devicetree/bindings/gpu/arm,mali-valhall-csf.yaml
-index 8eccd4338..a4fc14b23 100644
+index 8eccd4338..a6977fb19 100644
 --- a/Documentation/devicetree/bindings/gpu/arm,mali-valhall-csf.yaml
 +++ b/Documentation/devicetree/bindings/gpu/arm,mali-valhall-csf.yaml
 @@ -18,6 +18,7 @@ properties:
@@ -703,7 +728,7 @@ index 8eccd4338..a4fc14b23 100644
    mali-supply: true
  
    operating-points-v2: true
-@@ -107,6 +111,26 @@ required:
+@@ -107,6 +111,30 @@ required:
  additionalProperties: false
  
  allOf:
@@ -715,18 +740,22 @@ index 8eccd4338..a4fc14b23 100644
 +    then:
 +      properties:
 +        clocks:
-+          minItems: 2
-+          maxItems: 2
++          minItems: 3
 +        clock-names:
 +          items:
 +            - const: core
++            - const: coregroup
 +            - const: stacks
 +        mali-supply: false
 +        sram-supply: false
 +        nvmem-cells: false
 +        nvmem-cell-names: false
++        power-domains:
++          maxItems: 1
++        power-domain-names: false
 +      required:
 +        - access-controllers
++        - power-domains
    - if:
        properties:
          compatible:
@@ -1902,10 +1931,62 @@ index da5175909..313f40c63 100644
  obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3HA8) += panel-samsung-s6e3ha8.o
  obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E63J0X03) += panel-samsung-s6e63j0x03.o
 diff --git a/drivers/gpu/drm/panthor/panthor_devfreq.c b/drivers/gpu/drm/panthor/panthor_devfreq.c
-index 2249b41ca..edc4c8134 100644
+index 2249b41ca..5ffb3d1a6 100644
 --- a/drivers/gpu/drm/panthor/panthor_devfreq.c
 +++ b/drivers/gpu/drm/panthor/panthor_devfreq.c
-@@ -69,9 +69,10 @@ static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0 or MIT
+ /* Copyright 2019 Collabora ltd. */
+ 
++#include <linux/cleanup.h>
+ #include <linux/clk.h>
+ #include <linux/devfreq.h>
+ #include <linux/devfreq_cooling.h>
+@@ -32,6 +33,17 @@ struct panthor_devfreq {
+ 	/** @time_last_update: Last update time. */
+ 	ktime_t time_last_update;
+ 
++	/**
++	 * @suspended: True while the GPU may be powered off.
++	 *
++	 * Written with devfreq::lock held. The clocks can be controlled by a
++	 * firmware that accesses the powered off GPU block, so leave them alone.
++	 */
++	bool suspended;
++
++	/** @suspended_rate: Core clock rate at the time of the suspend. */
++	unsigned long suspended_rate;
++
+ 	/** @last_busy_state: True if the GPU was busy last time we updated the state. */
+ 	bool last_busy_state;
+ 
+@@ -60,18 +72,36 @@ static void panthor_devfreq_update_utilization(struct panthor_devfreq *pdevfreq)
+ 	pdevfreq->time_last_update = now;
+ }
+ 
++static unsigned long panthor_devfreq_core_rate(struct panthor_device *ptdev)
++{
++	struct panthor_devfreq *pdevfreq = ptdev->devfreq;
++
++	if (READ_ONCE(pdevfreq->suspended))
++		return pdevfreq->suspended_rate;
++
++	return clk_get_rate(ptdev->clks.core);
++}
++
+ static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
+ 				  u32 flags)
+ {
++	struct panthor_device *ptdev = dev_get_drvdata(dev);
+ 	struct dev_pm_opp *opp;
+ 	int err;
+ 
++	/* The limits may change at any time, they are applied on resume */
++	if (ptdev->devfreq->suspended) {
++		*freq = ptdev->devfreq->suspended_rate;
++		return 0;
++	}
++
  	opp = devfreq_recommended_opp(dev, freq, flags);
  	if (IS_ERR(opp))
  		return PTR_ERR(opp);
@@ -1918,7 +1999,25 @@ index 2249b41ca..edc4c8134 100644
  
  	return err;
  }
-@@ -164,6 +165,17 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
+@@ -90,7 +120,7 @@ static int panthor_devfreq_get_dev_status(struct device *dev,
+ 	struct panthor_devfreq *pdevfreq = ptdev->devfreq;
+ 	unsigned long irqflags;
+ 
+-	status->current_frequency = clk_get_rate(ptdev->clks.core);
++	status->current_frequency = panthor_devfreq_core_rate(ptdev);
+ 
+ 	spin_lock_irqsave(&pdevfreq->lock, irqflags);
+ 
+@@ -117,7 +147,7 @@ static int panthor_devfreq_get_cur_freq(struct device *dev, unsigned long *freq)
+ {
+ 	struct panthor_device *ptdev = dev_get_drvdata(dev);
+ 
+-	*freq = clk_get_rate(ptdev->clks.core);
++	*freq = panthor_devfreq_core_rate(ptdev);
+ 
+ 	return 0;
+ }
+@@ -164,6 +194,17 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
  	 */
  	table = dev_pm_opp_get_opp_table(dev);
  	if (IS_ERR_OR_NULL(table)) {
@@ -1936,7 +2035,7 @@ index 2249b41ca..edc4c8134 100644
  		ret = devm_pm_opp_set_regulators(dev, reg_names);
  		if (ret && ret != -ENODEV) {
  			if (ret != -EPROBE_DEFER)
-@@ -232,7 +244,7 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
+@@ -232,7 +273,7 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
  	}
  
  	/* Find the fastest defined rate  */
@@ -1945,6 +2044,28 @@ index 2249b41ca..edc4c8134 100644
  	if (IS_ERR(opp))
  		return PTR_ERR(opp);
  	ptdev->fast_rate = freq;
+@@ -272,6 +313,9 @@ void panthor_devfreq_resume(struct panthor_device *ptdev)
+ 
+ 	panthor_devfreq_reset(pdevfreq);
+ 
++	scoped_guard(mutex, &pdevfreq->devfreq->lock)
++		WRITE_ONCE(pdevfreq->suspended, false);
++
+ 	drm_WARN_ON(&ptdev->base, devfreq_resume_device(pdevfreq->devfreq));
+ }
+ 
+@@ -283,6 +327,11 @@ void panthor_devfreq_suspend(struct panthor_device *ptdev)
+ 		return;
+ 
+ 	drm_WARN_ON(&ptdev->base, devfreq_suspend_device(pdevfreq->devfreq));
++
++	scoped_guard(mutex, &pdevfreq->devfreq->lock) {
++		pdevfreq->suspended_rate = clk_get_rate(ptdev->clks.core);
++		WRITE_ONCE(pdevfreq->suspended, true);
++	}
+ }
+ 
+ void panthor_devfreq_record_busy(struct panthor_device *ptdev)
 diff --git a/drivers/gpu/drm/panthor/panthor_device.h b/drivers/gpu/drm/panthor/panthor_device.h
 index b55a3f9ed..338ccd61a 100644
 --- a/drivers/gpu/drm/panthor/panthor_device.h
@@ -3307,6 +3428,30 @@ index bb02fb49b..30dc4a614 100644
 +extern const struct samsung_pinctrl_of_match_data gs201_of_data;
  extern const struct samsung_pinctrl_of_match_data s3c64xx_of_data;
  extern const struct samsung_pinctrl_of_match_data s5pv210_of_data;
+ 
+diff --git a/drivers/pmdomain/samsung/exynos-pm-domains.c b/drivers/pmdomain/samsung/exynos-pm-domains.c
+index ff9976aee..e6f51df60 100644
+--- a/drivers/pmdomain/samsung/exynos-pm-domains.c
++++ b/drivers/pmdomain/samsung/exynos-pm-domains.c
+@@ -106,14 +106,17 @@ static int exynos_pd_set_power(struct exynos_pm_domain *pd, bool power_on)
+ 	}
+ 
+ 	/*
+-	 * Wait up to 10 sleep retries (~1 ms). Avoid
++	 * Wait up to 100 sleep retries (~10 ms). On gs201 a firmware ramps up
++	 * the supply of the GPU domain first, which alone takes about 1 ms. A
++	 * timeout is fatal there: the firmware hangs if the domain is switched
++	 * off again while it is still being switched on. Avoid
+ 	 * regmap_read_poll_timeout{,_atomic}() because their ktime_get()-based
+ 	 * 1 ms timeout can expire after a single iteration during early boot
+ 	 * when clock resolution is 10 ms. Counting retries avoids that and
+ 	 * skips ktime_get() when the first read already matches, whereas
+ 	 * iopoll's atomic helper busy-waits.
+ 	 */
+-	timeout = 10;
++	timeout = 100;
+ 	while (true) {
+ 		unsigned int val;
  
 diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
 index ae7e9b425..25bf2fc65 100644

@@ -23,6 +23,7 @@
 /* NOTE: Must be equal to the last clock ID increased by one */
 #define CLKS_NR_TOP	(CLK_GOUT_CLKCMU_AUR_AURCTL + 1)
 #define CLKS_NR_DPU	(CLK_GOUT_BLK_DPU_UID_SSMT_DPU2_IPCLKPORT_PCLK + 1)
+#define CLKS_NR_G3D	(CLK_DOUT_CLK_G3D_TOP + 1)
 #define CLKS_NR_DISP	(CLK_GOUT_BLK_DISP_UID_SYSREG_DISP_IPCLKPORT_PCLK + 1)
 #define CLKS_NR_APM	(CLK_CLK_BLK_APM_UID_RSTNSYNC_CLK_APM_GREBE_DBGCORE_IPCLKPORT_CLK + 1)
 #define CLKS_NR_HSI0	(CLK_CLK_BLK_HSI0_UID_USB31DRD_IPCLKPORT_I_USB31DRD_SUSPEND_CLK_26 + 1)
@@ -3592,6 +3593,168 @@ CLK_OF_DECLARE(gs201_cmu_misc, "google,gs201-cmu-misc",
 
 /* ---- platform_driver: the CMUs of blocks that can be powered off ---------- */
 
+/* ---- CMU_G3D ----------------------------------------------------------- */
+
+/* Register Offset definitions for CMU_G3D (0x27f00000) */
+#define PLL_LOCKTIME_PLL_G3D                             0x0004
+#define PLL_LOCKTIME_PLL_G3D_L2                          0x0008
+#define PLL_CON0_PLL_G3D                                 0x0100
+#define PLL_CON1_PLL_G3D                                 0x0104
+#define PLL_CON2_PLL_G3D                                 0x0108
+#define PLL_CON3_PLL_G3D                                 0x010c
+#define PLL_CON0_PLL_G3D_L2                              0x0140
+#define PLL_CON1_PLL_G3D_L2                              0x0144
+#define PLL_CON2_PLL_G3D_L2                              0x0148
+#define PLL_CON3_PLL_G3D_L2                              0x014c
+#define PLL_CON0_MUX_CLKCMU_EMBEDDED_G3D_COREGROUP_USER  0x0600
+#define PLL_CON0_MUX_CLKCMU_EMBEDDED_G3D_STACKS_USER     0x0610
+#define PLL_CON0_MUX_CLKCMU_EMBEDDED_G3D_TOP_USER        0x0620
+#define PLL_CON0_MUX_CLKCMU_G3D_NOCD_USER                0x0630
+#define PLL_CON0_MUX_CLKCMU_G3D_GLB_USER                 0x0640
+#define PLL_CON0_MUX_CLKCMU_G3D_SWITCH_USER              0x0650
+#define G3D_CMU_G3D_CONTROLLER_OPTION                    0x0800
+#define G3D_EMBEDDED_CMU_G3D_CONTROLLER_OPTION           0x0804
+#define CLK_CON_MUX_MUX_CLK_G3D_L2_GLB                   0x1000
+#define CLK_CON_MUX_MUX_CLK_G3D_STACKS                   0x1004
+#define CLK_CON_MUX_MUX_CLK_G3D_TOP                      0x1008
+#define CLK_CON_DIV_CLK_G3D_ADD_CH_CLK                   0x1800
+#define CLK_CON_DIV_DIV_CLK_G3D_L2_GLB                   0x1804
+#define CLK_CON_DIV_DIV_CLK_G3D_NOCP                     0x1808
+#define CLK_CON_DIV_DIV_CLK_G3D_NOCP_LH                  0x180c
+#define CLK_CON_DIV_DIV_CLK_G3D_STACKS                   0x1810
+#define CLK_CON_DIV_DIV_CLK_G3D_TOP                      0x1814
+#define QCH_CON_ADD_APBIF_G3D_QCH                        0x302c
+#define QCH_CON_ADM_AHB_G_GPU_QCH                        0x3030
+#define QCH_CON_ASB_G3D_QCH_LH_D0_G3D                    0x3034
+#define QCH_CON_ASB_G3D_QCH_LH_D1_G3D                    0x3038
+#define QCH_CON_ASB_G3D_QCH_LH_D2_G3D                    0x303c
+#define QCH_CON_ASB_G3D_QCH_LH_D3_G3D                    0x3040
+#define QCH_CON_BUSIF_HPMG3D_QCH                         0x3044
+#define QCH_CON_D_TZPC_G3D_QCH                           0x3048
+#define QCH_CON_G3D_CMU_G3D_QCH                          0x304c
+#define QCH_CON_GPC_G3D_QCH                              0x3050
+#define QCH_CON_GPU_QCH                                  0x3054
+#define QCH_CON_LH_AXI_MI_IP_G3D_QCH                     0x3058
+#define QCH_CON_LH_AXI_MI_P_G3D_CU_QCH                   0x305c
+#define QCH_CON_LH_AXI_SI_IP_G3D_QCH                     0x3060
+#define QCH_CON_LH_AXI_SI_P_G3D_CU_QCH                   0x3064
+#define QCH_CON_RSTNSYNC_CLK_G3D_DD_QCH                  0x3068
+#define QCH_CON_SLH_AXI_MI_P_G3D_QCH                     0x306c
+#define QCH_CON_SYSREG_G3D_QCH                           0x3070
+#define QCH_CON_UASC_G3D_QCH                             0x3074
+
+/*
+ * The bootloader has set this CMU up, with automatic clock gating, and the ACPM
+ * firmware sets the PLL rates. Only keep all of that over a power off. The order
+ * matters: PLLs before the muxes that select them.
+ */
+static const unsigned long g3d_clk_regs[] __initconst = {
+	CLK_CON_DIV_CLK_G3D_ADD_CH_CLK,
+	CLK_CON_DIV_DIV_CLK_G3D_L2_GLB,
+	CLK_CON_DIV_DIV_CLK_G3D_NOCP,
+	CLK_CON_DIV_DIV_CLK_G3D_NOCP_LH,
+	CLK_CON_DIV_DIV_CLK_G3D_STACKS,
+	CLK_CON_DIV_DIV_CLK_G3D_TOP,
+	CLK_CON_MUX_MUX_CLK_G3D_L2_GLB,
+	CLK_CON_MUX_MUX_CLK_G3D_STACKS,
+	CLK_CON_MUX_MUX_CLK_G3D_TOP,
+	PLL_LOCKTIME_PLL_G3D,
+	PLL_LOCKTIME_PLL_G3D_L2,
+	PLL_CON1_PLL_G3D,
+	PLL_CON1_PLL_G3D_L2,
+	PLL_CON2_PLL_G3D,
+	PLL_CON2_PLL_G3D_L2,
+	PLL_CON3_PLL_G3D,
+	PLL_CON3_PLL_G3D_L2,
+	PLL_CON0_PLL_G3D,
+	PLL_CON0_PLL_G3D_L2,
+	PLL_CON0_MUX_CLKCMU_EMBEDDED_G3D_COREGROUP_USER,
+	PLL_CON0_MUX_CLKCMU_EMBEDDED_G3D_STACKS_USER,
+	PLL_CON0_MUX_CLKCMU_EMBEDDED_G3D_TOP_USER,
+	PLL_CON0_MUX_CLKCMU_G3D_NOCD_USER,
+	PLL_CON0_MUX_CLKCMU_G3D_GLB_USER,
+	PLL_CON0_MUX_CLKCMU_G3D_SWITCH_USER,
+	QCH_CON_ADD_APBIF_G3D_QCH,
+	QCH_CON_ADM_AHB_G_GPU_QCH,
+	QCH_CON_ASB_G3D_QCH_LH_D0_G3D,
+	QCH_CON_ASB_G3D_QCH_LH_D1_G3D,
+	QCH_CON_ASB_G3D_QCH_LH_D2_G3D,
+	QCH_CON_ASB_G3D_QCH_LH_D3_G3D,
+	QCH_CON_BUSIF_HPMG3D_QCH,
+	QCH_CON_D_TZPC_G3D_QCH,
+	QCH_CON_G3D_CMU_G3D_QCH,
+	QCH_CON_GPC_G3D_QCH,
+	QCH_CON_GPU_QCH,
+	QCH_CON_LH_AXI_MI_IP_G3D_QCH,
+	QCH_CON_LH_AXI_MI_P_G3D_CU_QCH,
+	QCH_CON_LH_AXI_SI_IP_G3D_QCH,
+	QCH_CON_LH_AXI_SI_P_G3D_CU_QCH,
+	QCH_CON_RSTNSYNC_CLK_G3D_DD_QCH,
+	QCH_CON_SLH_AXI_MI_P_G3D_QCH,
+	QCH_CON_SYSREG_G3D_QCH,
+	QCH_CON_UASC_G3D_QCH,
+	G3D_CMU_G3D_CONTROLLER_OPTION,
+	G3D_EMBEDDED_CMU_G3D_CONTROLLER_OPTION,
+};
+
+/* No clock gating by the power controller while the domain goes down */
+static const struct samsung_clk_reg_dump g3d_suspend_regs[] = {
+	{ G3D_CMU_G3D_CONTROLLER_OPTION, 0xf0000000 },
+};
+
+static const struct samsung_pll_clock g3d_pll_clks[] __initconst = {
+	PLL(pll_0518x, CLK_FOUT_G3D_PLL, "fout_g3d_pll", "oscclk",
+	    PLL_LOCKTIME_PLL_G3D, PLL_CON3_PLL_G3D, NULL),
+	PLL(pll_0518x, CLK_FOUT_G3D_L2_PLL, "fout_g3d_l2_pll", "oscclk",
+	    PLL_LOCKTIME_PLL_G3D_L2, PLL_CON3_PLL_G3D_L2, NULL),
+};
+
+/* List of parent clocks for Muxes in CMU_G3D */
+PNAME(mout_clkcmu_g3d_switch_user_p) = { "oscclk", "clkcmu_g3d_switch" };
+PNAME(mout_clkcmu_g3d_glb_user_p) = { "oscclk", "clkcmu_g3d_glb" };
+PNAME(mout_clkcmu_g3d_nocd_user_p) = { "oscclk", "clkcmu_g3d_nocd" };
+PNAME(mout_clk_g3d_stacks_p) = { "fout_g3d_pll", "mout_clkcmu_g3d_switch_user" };
+PNAME(mout_clk_g3d_l2_glb_p) = { "fout_g3d_l2_pll", "mout_clkcmu_g3d_glb_user" };
+PNAME(mout_clk_g3d_top_p) = { "mout_clk_g3d_stacks", "mout_clkcmu_g3d_nocd_user", "mout_clk_g3d_l2_glb", "oscclk" };
+
+static const struct samsung_mux_clock g3d_mux_clks[] __initconst = {
+	MUX(CLK_MOUT_CLKCMU_G3D_SWITCH_USER, "mout_clkcmu_g3d_switch_user", mout_clkcmu_g3d_switch_user_p,
+	    PLL_CON0_MUX_CLKCMU_G3D_SWITCH_USER, 4, 1),
+	MUX(CLK_MOUT_CLKCMU_G3D_GLB_USER, "mout_clkcmu_g3d_glb_user", mout_clkcmu_g3d_glb_user_p,
+	    PLL_CON0_MUX_CLKCMU_G3D_GLB_USER, 4, 1),
+	MUX(CLK_MOUT_CLKCMU_G3D_NOCD_USER, "mout_clkcmu_g3d_nocd_user", mout_clkcmu_g3d_nocd_user_p,
+	    PLL_CON0_MUX_CLKCMU_G3D_NOCD_USER, 4, 1),
+	MUX(CLK_MOUT_CLK_G3D_STACKS, "mout_clk_g3d_stacks", mout_clk_g3d_stacks_p,
+	    CLK_CON_MUX_MUX_CLK_G3D_STACKS, 0, 1),
+	MUX(CLK_MOUT_CLK_G3D_L2_GLB, "mout_clk_g3d_l2_glb", mout_clk_g3d_l2_glb_p,
+	    CLK_CON_MUX_MUX_CLK_G3D_L2_GLB, 0, 1),
+	MUX(CLK_MOUT_CLK_G3D_TOP, "mout_clk_g3d_top", mout_clk_g3d_top_p,
+	    CLK_CON_MUX_MUX_CLK_G3D_TOP, 0, 2),
+};
+
+static const struct samsung_div_clock g3d_div_clks[] __initconst = {
+	DIV(CLK_DOUT_CLK_G3D_STACKS, "dout_clk_g3d_stacks", "mout_clk_g3d_stacks",
+	    CLK_CON_DIV_DIV_CLK_G3D_STACKS, 0, 3),
+	DIV(CLK_DOUT_CLK_G3D_L2_GLB, "dout_clk_g3d_l2_glb", "mout_clk_g3d_l2_glb",
+	    CLK_CON_DIV_DIV_CLK_G3D_L2_GLB, 0, 3),
+	DIV(CLK_DOUT_CLK_G3D_TOP, "dout_clk_g3d_top", "mout_clk_g3d_top",
+	    CLK_CON_DIV_DIV_CLK_G3D_TOP, 0, 3),
+};
+
+static const struct samsung_cmu_info g3d_cmu_info __initconst = {
+	.pll_clks		= g3d_pll_clks,
+	.nr_pll_clks		= ARRAY_SIZE(g3d_pll_clks),
+	.mux_clks		= g3d_mux_clks,
+	.nr_mux_clks		= ARRAY_SIZE(g3d_mux_clks),
+	.div_clks		= g3d_div_clks,
+	.nr_div_clks		= ARRAY_SIZE(g3d_div_clks),
+	.nr_clk_ids		= CLKS_NR_G3D,
+	.clk_regs		= g3d_clk_regs,
+	.nr_clk_regs		= ARRAY_SIZE(g3d_clk_regs),
+	.suspend_regs		= g3d_suspend_regs,
+	.nr_suspend_regs	= ARRAY_SIZE(g3d_suspend_regs),
+};
+
 static int __init gs201_cmu_probe(struct platform_device *pdev)
 {
 	return exynos_arm64_register_cmu_pm(pdev, true);
@@ -3604,6 +3767,9 @@ static const struct of_device_id gs201_cmu_of_match[] = {
 	}, {
 		.compatible = "google,gs201-cmu-dpu",
 		.data = &dpu_cmu_info,
+	}, {
+		.compatible = "google,gs201-cmu-g3d",
+		.data = &g3d_cmu_info,
 	}, {
 	},
 };

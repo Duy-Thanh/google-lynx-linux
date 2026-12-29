@@ -1,4 +1,4 @@
-# GPU (Mali-G710) - G1 + G2 done 2026-12-29 (GPU renders)
+# GPU (Mali-G710) - G1-G4 done 2026-12-29
 
 Plan: mainline `panthor` (already built as a module) + Mesa panfrost/panvk.
 Sources: downstream `gs201-gpu.dtsi`, `gs201-pm-domains.dtsi`, `gs201-s2mpu.dtsi`,
@@ -46,7 +46,8 @@ after boot. BUCK2 (S) = 550 mV, BUCK8 (S) = 550 mV. GPU registers were NOT read.
   DONE (vkb-217-opp.img, build/b1/gpu3). b DONE: every OPP tested with
   panthor-fixed.ko (no automatic scaling), see below. c DONE with #216 (fastboot boot) + vkb-218-cool.img.
   d DONE (opp-suspend, vkb-219-susp.img; #216 in boot_b).
-- G4 CMU_G3D save/restore + runtime power off; 15-min soak.
+- G4 CMU_G3D save/restore + runtime power off: done with kernel #220 and vkb-222-gpupd.img,
+  after a fix of the power domain driver (see "G4 hang", "G4 results").
 
 ## G1 result (2026-12-29)
 Mali-G710 id 0xa862 r0p0, 7 shader cores (shader_present 0x1110055), L2 and tiler 1.
@@ -130,3 +131,49 @@ single-clock OPP lookups. Fixed in #216 (indexed lookups).
   550 mV one second after the load, 20/20 short bursts.
 - Found: the battery temperature is not real, see power-thermal.md. The 45 C battery
   stop of the soak could therefore never trigger.
+
+## G4 design (2026-12-29)
+Live values before (`rd32`, GPU on): CMU_G3D option 0x0800/0x0804 = 0xf1000000 (automatic
+gating on), PLL_CON3 = 0xa0a30402 / 0xa0620401 = 250.4 / 301.1 MHz, top mux on the L2 clock,
+sysreg DRCG/MEMCLK = 0. So the bootloader's setup is complete; it only has to survive.
+
+- `google,gs201-cmu-g3d`: the 46 CMU registers of downstream g3d_save, same order. Nothing
+  is changed at probe. On suspend bit 24 of the option register is cleared as downstream.
+  No sysreg: both registers are at their reset value 0.
+- pd_g3d (PMU 0x1e00, DTZPC SMC 0x27f10204) with child pd_embedded_g3d (0x2000, no SMC).
+- The GPU gets `coregroup` = DOUT_CLK_G3D_L2_GLB. Enabling it resumes the CMU, which
+  restores PLLs and muxes, before panthor sets an OPP or touches the GPU.
+- Order on: g3d, DTZPC, embedded_g3d, CMU restore, OPP, GPU. Downstream restores the CMU
+  before embedded_g3d is on. 46 registers read back equal after a power cycle.
+- panthor: no OPP change and no rate query while suspended. cpufreq-like limits (thermal,
+  sysfs) could otherwise make ACPM write the PLLs of a powered off block. Reading
+  /sys/kernel/debug/clk/clk_summary resumes the CMU, that was the reproducer of the hang.
+- The domains stay on until panthor has been loaded once (genpd sync_state).
+- ACPM switches BUCK2S (shaders) off by itself with the domains (S2MPG13 B2S_CTRL 0x38, on
+  0xf8): regulator state "disabled" when idle, "enabled" when on. BUCK8S stays on at 550 mV.
+
+## G4 hang (2026-12-29)
+Kernel #219 + vkb-222: the first power cycles were fine, then the phone reset between 50
+and 75 cycles. Reset reason in the klog partition: APM Watchdog (the ACPM firmware hung).
+
+- ACPM log, normal cycle: on = group 0x40 (g3d), then 0x100 (embedded_g3d); off = 0x100,
+  then 0x40. In the hang only 0x40 went on and, 1.5 ms later, off. ACPM then stops with
+  "pdn_err 10", waiting for bit 6 of PMU 0x18062024 (EMBEDDED_G3D + 0x24).
+- Cause: exynos-pm-domains.c waited only ~1 ms for the status bit. ACPM needs 0.97 ms to
+  switch g3d on (it ramps BUCK2S up first), embedded_g3d 0.52 ms. After a timeout the driver
+  switches g3d off again while ACPM is still switching it on, and ACPM hangs on that.
+  Downstream waits at least 5 ms.
+- Evidence: reading clk_summary with the GPU off failed with ETIMEDOUT right before the
+  resets of #219, once with vkb-222 (3rd read) and once with vkb-223.
+- Wrong theories before that: order of CMU and cores, and "g3d must not be switched without
+  its child" (vkb-223, dropped). Two reads with g3d alone had worked.
+- Fix: wait up to ~10 ms (kernel #220), DTB unchanged (vkb-222).
+- Tool: `dev/tools/acpmlog.c` prints the live ACPM log from the APM SRAM (read only).
+
+## G4 results (2026-12-29, #220 + vkb-222)
+- 300 reads of clk_summary with the GPU off (`gpu-pd-clk.sh`): 0 errors (#219: hung at 3).
+- 200 power cycles with a checked picture, 100 limit changes while off without waking the
+  GPU, 30 suspend/resume, 10 rebinds (`gpu-pd-cycle.sh`): all fine.
+- 15 min of load and idle in turns (`gpu-pd-soak.sh`): 100/100 rounds bit-exact and really
+  off afterwards, GPU max 68 C, battery max 31.3 C, 0 kernel errors.
+- 20 s idle: GPU active 0 ms. reg.sh fine. Power saving not measured.
