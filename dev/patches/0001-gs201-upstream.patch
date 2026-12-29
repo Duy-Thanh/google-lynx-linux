@@ -681,6 +681,55 @@ index e68f9c3ca..1ffebf97c 100644
  
    shmem:
      description:
+diff --git a/Documentation/devicetree/bindings/gpu/arm,mali-valhall-csf.yaml b/Documentation/devicetree/bindings/gpu/arm,mali-valhall-csf.yaml
+index 8eccd4338..a4fc14b23 100644
+--- a/Documentation/devicetree/bindings/gpu/arm,mali-valhall-csf.yaml
++++ b/Documentation/devicetree/bindings/gpu/arm,mali-valhall-csf.yaml
+@@ -18,6 +18,7 @@ properties:
+     oneOf:
+       - items:
+           - enum:
++              - google,gs201-mali         # G710
+               - mediatek,mt8196-mali
+               - nxp,imx95-mali            # G310
+               - rockchip,rk3588-mali
+@@ -59,6 +60,9 @@ properties:
+     items:
+       - const: shader-present
+ 
++  access-controllers:
++    maxItems: 1
++
+   mali-supply: true
+ 
+   operating-points-v2: true
+@@ -107,6 +111,26 @@ required:
+ additionalProperties: false
+ 
+ allOf:
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: google,gs201-mali
++    then:
++      properties:
++        clocks:
++          minItems: 2
++          maxItems: 2
++        clock-names:
++          items:
++            - const: core
++            - const: stacks
++        mali-supply: false
++        sram-supply: false
++        nvmem-cells: false
++        nvmem-cell-names: false
++      required:
++        - access-controllers
+   - if:
+       properties:
+         compatible:
 diff --git a/Documentation/devicetree/bindings/i2c/i2c-exynos5.yaml b/Documentation/devicetree/bindings/i2c/i2c-exynos5.yaml
 index 32269239b..8b4332942 100644
 --- a/Documentation/devicetree/bindings/i2c/i2c-exynos5.yaml
@@ -1787,6 +1836,87 @@ index da5175909..313f40c63 100644
  obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3HA2) += panel-samsung-s6e3ha2.o
  obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3HA8) += panel-samsung-s6e3ha8.o
  obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E63J0X03) += panel-samsung-s6e63j0x03.o
+diff --git a/drivers/gpu/drm/panthor/panthor_devfreq.c b/drivers/gpu/drm/panthor/panthor_devfreq.c
+index 2249b41ca..edc4c8134 100644
+--- a/drivers/gpu/drm/panthor/panthor_devfreq.c
++++ b/drivers/gpu/drm/panthor/panthor_devfreq.c
+@@ -69,9 +69,10 @@ static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
+ 	opp = devfreq_recommended_opp(dev, freq, flags);
+ 	if (IS_ERR(opp))
+ 		return PTR_ERR(opp);
+-	dev_pm_opp_put(opp);
+ 
+-	err = dev_pm_opp_set_rate(dev, *freq);
++	/* Sets all the clocks of the OPP, dev_pm_opp_set_rate() handles only one */
++	err = dev_pm_opp_set_opp(dev, opp);
++	dev_pm_opp_put(opp);
+ 
+ 	return err;
+ }
+@@ -164,6 +165,17 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
+ 	 */
+ 	table = dev_pm_opp_get_opp_table(dev);
+ 	if (IS_ERR_OR_NULL(table)) {
++		if (ptdev->soc_data && ptdev->soc_data->opp_clk_names) {
++			struct dev_pm_opp_config config = {
++				.clk_names = ptdev->soc_data->opp_clk_names,
++				.config_clks = dev_pm_opp_config_clks_simple,
++			};
++
++			ret = devm_pm_opp_set_config(dev, &config);
++			if (ret)
++				return dev_err_probe(dev, ret, "Couldn't set OPP clocks\n");
++		}
++
+ 		ret = devm_pm_opp_set_regulators(dev, reg_names);
+ 		if (ret && ret != -ENODEV) {
+ 			if (ret != -EPROBE_DEFER)
+@@ -232,7 +244,7 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
+ 	}
+ 
+ 	/* Find the fastest defined rate  */
+-	opp = dev_pm_opp_find_freq_floor(dev, &freq);
++	opp = dev_pm_opp_find_freq_floor_indexed(dev, &freq, 0);
+ 	if (IS_ERR(opp))
+ 		return PTR_ERR(opp);
+ 	ptdev->fast_rate = freq;
+diff --git a/drivers/gpu/drm/panthor/panthor_device.h b/drivers/gpu/drm/panthor/panthor_device.h
+index b55a3f9ed..338ccd61a 100644
+--- a/drivers/gpu/drm/panthor/panthor_device.h
++++ b/drivers/gpu/drm/panthor/panthor_device.h
+@@ -43,6 +43,13 @@ struct panthor_soc_data {
+ 
+ 	/** @asn_hash: ASN_HASH values when asn_hash_enable is true. */
+ 	u32 asn_hash[3];
++
++	/**
++	 * @opp_clk_names: NULL-terminated list of the clocks scaled by the OPP
++	 * table, in the order of their rates in opp-hz. The first one must be
++	 * the core clock. Leave it NULL if only the core clock is scaled.
++	 */
++	const char * const *opp_clk_names;
+ };
+ 
+ /**
+diff --git a/drivers/gpu/drm/panthor/panthor_drv.c b/drivers/gpu/drm/panthor/panthor_drv.c
+index 8d7395653..c94906877 100644
+--- a/drivers/gpu/drm/panthor/panthor_drv.c
++++ b/drivers/gpu/drm/panthor/panthor_drv.c
+@@ -1879,7 +1879,14 @@ static const struct panthor_soc_data soc_data_mediatek_mt8196 = {
+ 	.asn_hash = { 0xb, 0xe, 0x0, },
+ };
+ 
++static const char * const google_gs201_opp_clk_names[] = { "core", "stacks", NULL };
++
++static const struct panthor_soc_data soc_data_google_gs201 = {
++	.opp_clk_names = google_gs201_opp_clk_names,
++};
++
+ static const struct of_device_id dt_match[] = {
++	{ .compatible = "google,gs201-mali", .data = &soc_data_google_gs201, },
+ 	{ .compatible = "mediatek,mt8196-mali", .data = &soc_data_mediatek_mt8196, },
+ 	{ .compatible = "rockchip,rk3588-mali" },
+ 	{ .compatible = "arm,mali-valhall-csf" },
 diff --git a/drivers/input/misc/Kconfig b/drivers/input/misc/Kconfig
 index 169768e3d..ffbaf1995 100644
 --- a/drivers/input/misc/Kconfig

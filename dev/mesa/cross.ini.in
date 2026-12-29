@@ -1,0 +1,22 @@
+[constants]
+fl = ['--target=aarch64-alpine-linux-musl', '--sysroot=@HOME@/lynx-ws/build/mesa/sysroot', '--gcc-toolchain=@HOME@/lynx-ws/build/mesa/sysroot/usr', '-Wno-unused-command-line-argument']
+[binaries]
+c = '/usr/lib/llvm/23/bin/clang'
+cpp = '/usr/lib/llvm/23/bin/clang++'
+ar = '/usr/lib/llvm/23/bin/llvm-ar'
+strip = '/usr/lib/llvm/23/bin/llvm-strip'
+pkg-config = 'pkg-config'
+[built-in options]
+c_args = fl
+cpp_args = fl + ['-stdlib=libstdc++']
+c_link_args = fl + ['-fuse-ld=lld', '--rtlib=libgcc', '--unwindlib=libgcc']
+cpp_link_args = fl + ['-fuse-ld=lld', '-stdlib=libstdc++', '--rtlib=libgcc', '--unwindlib=libgcc']
+[properties]
+sys_root = '@HOME@/lynx-ws/build/mesa/sysroot'
+pkg_config_libdir = '@HOME@/lynx-ws/build/mesa/sysroot/usr/lib/pkgconfig:@HOME@/lynx-ws/build/mesa/sysroot/usr/share/pkgconfig'
+needs_exe_wrapper = true
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'armv8-a'
+endian = 'little'

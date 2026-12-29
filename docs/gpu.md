@@ -1,0 +1,118 @@
+# GPU (Mali-G710) - G1 + G2 done 2026-12-29 (GPU renders)
+
+Plan: mainline `panthor` (already built as a module) + Mesa panfrost/panvk.
+Sources: downstream `gs201-gpu.dtsi`, `gs201-pm-domains.dtsi`, `gs201-s2mpu.dtsi`,
+`gs201-pmic.dtsi`, kbase `platform/pixel/`, cal-if `flexpmu_cal_local_gs201.h`.
+
+| Item | Value |
+|---|---|
+| Registers | 0x28000000 + 0x480000 |
+| Interrupts (GIC SPI, level high) | job 329, mmu 330, gpu 328 |
+| Power domains | pd_g3d (PMU 0x1e00, "top"), child pd_embedded_g3d (PMU 0x2000, "cores") |
+| DTZPC save/restore SMC | g3d 0x27f10204 (dtzpc 0x27f10000); none for embedded_g3d |
+| Clocks (ACPM DVFS) | G3DL2 = id 6 (L2/top, 302..996 MHz), G3D = id 5 (shaders, 202..848 MHz) |
+| CMU_G3D | 0x27f00000, saved/restored over power off downstream |
+| Rails (S2MPG13) | BUCK2 VDD_G3D, BUCK8 VDD_G3D_L2, LDO1 VDD_G3D_M; always-on downstream |
+| S2MPU | 0x20080000 (block NOCL1A), SPI 623, always-on, no power domain |
+| Coherency | none declared downstream, so no `dma-coherent` |
+| Firmware | expected `arm/mali/arch10.8/mali_csffw.bin` (linux-firmware) |
+
+Read on the running 7.4 kernel (boot_b): PMU 0x1e04 = 1 and 0x2004 = 1, both domains are on
+after boot. BUCK2 (S) = 550 mV, BUCK8 (S) = 550 mV. GPU registers were NOT read.
+
+## Gaps
+1. S2MPU: handled by `google,gs101-s2mpu` as for the display; CTRL0 reads 0 after boot
+   (the driver clears it at probe, so what ABL leaves there is not known).
+2. panthor fails to probe without an OPP table, and scales only the `core` clock.
+   gs201 has two DVFS clocks: core = G3DL2, stacks = G3D at a fixed rate at first.
+3. panthor attaches the power domain list itself when there is more than one.
+4. pd_embedded_g3d has no DTZPC SMC, so it needs no `samsung,dtzpc`.
+5. CMU_G3D is not in clk-gs201.c. Needed before pd_g3d may be switched off.
+6. Mesa 26.2.7 lists G610 (10.8.7) and G310 (10.12.4) for v10, but not G710
+   (product major 2). GPU_ID read: 0xa862 = arch 10.8, product 2, so one
+   model-table line PAN_PROD_ID(10, 8, 2) is needed.
+7. Downstream issues SMC_PROTECTION_SET(PROT_G3D) for secure rendering only.
+
+## Steps
+- G1 DONE: gpu (one OPP, 302 MHz) and s2mpu_g3d (vkb-216-gpu.img, kernel #215).
+  panthor reads GPU_ID, firmware boots.
+  The power domains are left out on purpose: once described, genpd would switch
+  them off while panthor is not loaded, and CMU_G3D (gap 5) would lose its setup.
+  Undescribed, they stay on as ABL left them. They come with G4.
+  panthor is a module, loaded by hand, so a hang cannot turn into a boot loop.
+  Before the test both ACPM clocks read 151 MHz.
+- G2 DONE: own Mesa 26.2.7 build in /opt/mesa-g710, off-screen test, kmscube.
+- G3 a: six OPPs with two clocks (L2/top + shader), panthor patch that scales both;
+  DONE (vkb-217-opp.img, build/b1/gpu3). b DONE: every OPP tested with
+  panthor-fixed.ko (no automatic scaling), see below. c: passive trip + cooling map; devfreq_cooling.c also needs
+  dev_pm_opp_find_freq_floor_indexed(). d: automatic scaling, heavy load.
+- G4 CMU_G3D save/restore + runtime power off; 15-min soak.
+
+## G1 result (2026-12-29)
+Mali-G710 id 0xa862 r0p0, 7 shader cores (shader_present 0x1110055), L2 and tiler 1.
+CSF firmware interface v1.5.0. Core clock 151 -> 302 MHz, shader clock stays 151 MHz.
+`dev/tools/gpu1.sh`: 30/30 runtime suspend/resume, 10/10 rebinds, no errors; reg.sh fine.
+DRM nodes: panthor = card1 / renderD129.
+
+Load by hand (modules in /root/gpu on the phone):
+
+    echo -n /newroot/lib/firmware > /sys/module/firmware_class/parameters/path
+    cd /root/gpu; for m in drm_exec gpu-sched drm_gpuvm panthor; do insmod $m.ko; done
+
+The path is needed because the kernel looks up firmware in the initramfs root, not
+in the chroot. "no regulator (mali) found" in the log is expected.
+
+`sh /root/gpu/load.sh` on the phone does the two lines above.
+
+## G2 result (2026-12-29)
+Alpine 3.25 ships Mesa 26.3.2, which has no G710 either. `dev/mesa/0001-*.patch` adds
+PAN_PROD_ID(10, 8, 2) with the G610 values (checked, see below).
+Built on the PC with clang against an Alpine arm64 sysroot (`~/lynx-ws/build/mesa`,
+`dev/mesa/build-arm64.sh`; needs a native `panfrost_compile` first). The phone's Alpine
+packages are untouched; `. /opt/mesa-g710/env` selects this Mesa.
+
+- renderer "Mali-G710 MC7 (Panfrost)", OpenGL ES 3.1
+- `gltest` (`dev/tools/gltest.c`, 512x512, every pixel compared): 7101 rounds, 0 wrong
+- `kmscube -D /dev/dri/card0`: 10800 frames at 60.04 fps, 41 C, no GPU errors
+- gpu1.sh and reg.sh fine afterwards
+- kmscube stops at any stdin input: run it as `sleep 1000 | kmscube ...` over serial
+
+Open: Vulkan (panvk) built but untested, needs vulkan-loader on the phone; heavy load
+and higher clocks (G3); send the Mesa line upstream.
+
+### Check of the G710 model values
+G610 is the same core with fewer cores: Arm's libGPUInfo has the same per-core numbers
+for 0xa002 and 0xa007, and kbase uses the tODx feature and issue tables for both.
+
+| Value | Status |
+|---|---|
+| pixel 4, texel 8, FMA 64 | match Arm's G710 developer overview and libGPUInfo |
+| colour tile buffer 32 KiB | 32x32 tile x 256 bit (Arm data sheet) = 32 KiB, and measured |
+| depth tile buffer 16 KiB | not documented; measured to be not too large, upper limit unknown |
+| varying 16, cvt 64, sfu 16 | only as good as the G610 entry; used for shader statistics only |
+
+Measured with `dev/tools/tibtest.c` (1..4 targets, up to RGBA32F, 4x MSAA, depth). Mesa
+uses half of the declared size. Declared colour size x2: still right. x4: 4 of 18 cases
+wrong (all >= 128 byte/pixel), so the real size is 32 KiB. Depth x4: still right, but the
+tile is then capped at 32x32, so this gives only a lower limit.
+
+## G3b result (2026-12-29): ACPM raises the voltage by itself
+The ACPM firmware keeps its rate/voltage table, already adjusted for this very chip, in
+the APM SRAM at 0x18531000 (`dev/tools/fvmap.sh 5` = G3D, `6` = G3DL2, read only; format
+in downstream cal-if/fvmap.h). Rails read live from the PMIC under load:
+
+| L2 / shader MHz | BUCK8S (L2) table = measured | BUCK2S (shader) table = measured |
+|---|---|---|
+| 302 / 251 | 531.25, measured 550 | 518.75, measured 550 |
+| 470 / 351 | 562.5 | 550 |
+| 603 / 471 | 606.25 | 575 |
+| 750 / 572 | 643.75 | 600 |
+| 885 / 701 | 693.75 | 631.25 |
+| 996 / 848 | 712.5 | 687.5 |
+
+`dev/tools/gpu-opp-step.sh`: 6000 gltest rounds + tibtest at each OPP, 0 wrong pixels, no
+kernel messages, 49 C at most. gltest is a light load, so heat is still to be tested (d).
+Until c is done /root/gpu/load.sh loads panthor-fixed.ko, which stays at 302 MHz.
+Loading panthor now gives two WARNINGs (assert_single_clk) and "Failed to register cooling
+device": dev_pm_opp_of_register_em() (drivers/opp/of.c) and devfreq_cooling.c use the
+single-clock OPP lookups. Harmless for G3b, no cooling device though; to be fixed in c.

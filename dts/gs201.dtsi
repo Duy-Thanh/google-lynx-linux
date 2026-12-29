@@ -1468,6 +1468,59 @@
 			clocks = <&ext_24_5m>;
 			clock-names = "oscclk";
 		};
+
+		s2mpu_g3d: s2mpu@20080000 {
+			/* In NOCL1A, which is always on */
+			compatible = "google,gs201-s2mpu", "google,gs101-s2mpu";
+			reg = <0x20080000 0x10000>;
+			interrupts = <GIC_SPI 623 IRQ_TYPE_LEVEL_HIGH 0>;
+			#access-controller-cells = <0>;
+			status = "disabled";
+		};
+
+		gpu: gpu@28000000 {
+			compatible = "google,gs201-mali", "arm,mali-valhall-csf";
+			reg = <0x28000000 0x480000>;
+			interrupts = <GIC_SPI 329 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 330 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 328 IRQ_TYPE_LEVEL_HIGH 0>;
+			interrupt-names = "job", "mmu", "gpu";
+			clocks = <&acpm_ipc GS201_CLK_ACPM_DVFS_G3DL2>,
+				 <&acpm_ipc GS201_CLK_ACPM_DVFS_G3D>;
+			clock-names = "core", "stacks";
+			operating-points-v2 = <&gpu_opp_table>;
+			access-controllers = <&s2mpu_g3d>;
+			status = "disabled";
+
+			/* L2/top and shader clock; the ACPM firmware sets the voltages */
+			gpu_opp_table: opp-table {
+				compatible = "operating-points-v2";
+
+				opp-302000000 {
+					opp-hz = /bits/ 64 <302000000>, /bits/ 64 <251000000>;
+				};
+
+				opp-470000000 {
+					opp-hz = /bits/ 64 <470000000>, /bits/ 64 <351000000>;
+				};
+
+				opp-603000000 {
+					opp-hz = /bits/ 64 <603000000>, /bits/ 64 <471000000>;
+				};
+
+				opp-750000000 {
+					opp-hz = /bits/ 64 <750000000>, /bits/ 64 <572000000>;
+				};
+
+				opp-885000000 {
+					opp-hz = /bits/ 64 <885000000>, /bits/ 64 <701000000>;
+				};
+
+				opp-996000000 {
+					opp-hz = /bits/ 64 <996000000>, /bits/ 64 <848000000>;
+				};
+			};
+		};
 	};
 
 	timer {
