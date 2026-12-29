@@ -28,9 +28,15 @@ A file inside `userdata` is not possible: its encryption keys are held by Androi
 
 ## Booting without a PC
 
-Separate from the rootfs: slot b must start our kernel from `boot_b`. The bootloader
-counts failed boots of a slot and goes back to slot a when they run out. Pixels keep
-that state in `devinfo`, which we do not write; to be looked at.
+Separate from the rootfs: slot b must start our kernel from `boot_b`. Survey of
+2026-12-29, read only: `boot_b` still holds the original kernel, which does not fit
+our DTB in `vendor_kernel_boot_b`; that explains the hang of normal boots of slot b.
+`devinfo` (version 3.19) has per slot: retry count, unbootable, successful, active,
+fastboot_ok (struct in AOSP device/google/gs201 DevInfo.h, offset 48). Now: a = 2
+tries, successful; b = 3 tries, active, not successful. `fastboot boot` does not use
+up tries. `fastboot set_active b` gives 3 tries again. Android sets "successful" by
+writing `devinfo`; we do not write it. Without it slot b should fall back to slot a
+after 3 normal boots.
 
 ## Steps (choice A)
 
