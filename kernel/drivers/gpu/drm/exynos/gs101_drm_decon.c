@@ -14,6 +14,7 @@
 #include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/component.h>
+#include <linux/device.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
@@ -68,6 +69,7 @@ struct gs101_decon {
 	unsigned int num_dpps;
 
 	struct drm_device *drm;
+	void *dma_priv;
 	struct exynos_drm_crtc *crtc;
 	struct exynos_drm_plane plane;
 	struct exynos_drm_plane_config plane_config;
@@ -474,15 +476,47 @@ static int gs101_decon_create_output(struct gs101_decon *decon)
 	return drm_connector_attach_encoder(connector, &decon->encoder);
 }
 
+static void gs101_decon_clear_drm(struct gs101_decon *decon)
+{
+	int i;
+
+	WRITE_ONCE(decon->drm, NULL);
+	for (i = 0; i < decon->num_irqs; i++)
+		synchronize_irq(decon->irqs[i]);
+}
+
+/* the buffers are read by the DPPs, so their SysMMU is the one that matters */
+static int gs101_decon_register_dma(struct gs101_decon *decon, struct drm_device *drm)
+{
+	struct device *dma_dev = gs101_dpp_dma_dev(decon->dpps[0]);
+
+	if (device_iommu_mapped(dma_dev))
+		return exynos_drm_register_dma(drm, dma_dev, &decon->dma_priv);
+
+	/* no SysMMU in the device tree: physically contiguous buffers */
+	if (drm_dev_dma_dev(drm) == drm->dev)
+		drm_dev_set_dma_dev(drm, dma_dev);
+
+	return 0;
+}
+
+static void gs101_decon_unregister_dma(struct gs101_decon *decon, struct drm_device *drm)
+{
+	struct device *dma_dev = gs101_dpp_dma_dev(decon->dpps[0]);
+
+	if (device_iommu_mapped(dma_dev))
+		exynos_drm_unregister_dma(drm, dma_dev, &decon->dma_priv);
+}
+
 static int gs101_decon_bind(struct device *dev, struct device *master, void *data)
 {
 	struct gs101_decon *decon = dev_get_drvdata(dev);
 	struct drm_device *drm = data;
 	int ret;
 
-	/* buffers are read by the DPPs, there is no SysMMU support yet */
-	if (drm_dev_dma_dev(drm) == drm->dev)
-		drm_dev_set_dma_dev(drm, gs101_dpp_dma_dev(decon->dpps[0]));
+	ret = gs101_decon_register_dma(decon, drm);
+	if (ret)
+		return ret;
 
 	decon->plane_config = (struct exynos_drm_plane_config) {
 		.type = DRM_PLANE_TYPE_PRIMARY,
@@ -491,28 +525,39 @@ static int gs101_decon_bind(struct device *dev, struct device *master, void *dat
 	};
 	ret = exynos_plane_init(drm, &decon->plane, 0, &decon->plane_config);
 	if (ret)
-		return ret;
+		goto err_unregister_dma;
 
 	decon->crtc = exynos_drm_crtc_create(drm, &decon->plane.base,
 					     EXYNOS_DISPLAY_TYPE_LCD,
 					     &gs101_decon_crtc_ops, decon);
-	if (IS_ERR(decon->crtc))
-		return PTR_ERR(decon->crtc);
+	if (IS_ERR(decon->crtc)) {
+		ret = PTR_ERR(decon->crtc);
+		goto err_unregister_dma;
+	}
 
 	/* the interrupt handler uses the CRTC once this is set */
 	smp_store_release(&decon->drm, drm);
 
-	return gs101_decon_create_output(decon);
+	ret = gs101_decon_create_output(decon);
+	if (ret)
+		goto err_clear_drm;
+
+	return 0;
+
+err_clear_drm:
+	gs101_decon_clear_drm(decon);
+err_unregister_dma:
+	gs101_decon_unregister_dma(decon, drm);
+
+	return ret;
 }
 
 static void gs101_decon_unbind(struct device *dev, struct device *master, void *data)
 {
 	struct gs101_decon *decon = dev_get_drvdata(dev);
-	int i;
 
-	WRITE_ONCE(decon->drm, NULL);
-	for (i = 0; i < decon->num_irqs; i++)
-		synchronize_irq(decon->irqs[i]);
+	gs101_decon_clear_drm(decon);
+	gs101_decon_unregister_dma(decon, data);
 }
 
 static const struct component_ops gs101_decon_component_ops = {

@@ -642,6 +642,39 @@
 			clocks = <&cmu_dpu CLK_GOUT_BLK_DPU_UID_D_TZPC_DPU_IPCLKPORT_PCLK>;
 		};
 
+		sysmmu_dpu0: iommu@1c100000 {
+			compatible = "google,gs201-sysmmu", "samsung,exynos-sysmmu";
+			reg = <0x1c100000 0x10000>;
+			interrupts = <GIC_SPI 280 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&cmu_dpu CLK_GOUT_BLK_DPU_UID_SYSMMU_DPUD0_IPCLKPORT_CLK_S1>;
+			clock-names = "sysmmu";
+			power-domains = <&pd_dpu>;
+			access-controllers = <&s2mpu_dpu0>;
+			#iommu-cells = <0>;
+		};
+
+		sysmmu_dpu1: iommu@1c110000 {
+			compatible = "google,gs201-sysmmu", "samsung,exynos-sysmmu";
+			reg = <0x1c110000 0x10000>;
+			interrupts = <GIC_SPI 283 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&cmu_dpu CLK_GOUT_BLK_DPU_UID_SYSMMU_DPUD1_IPCLKPORT_CLK_S1>;
+			clock-names = "sysmmu";
+			power-domains = <&pd_dpu>;
+			access-controllers = <&s2mpu_dpu1>;
+			#iommu-cells = <0>;
+		};
+
+		sysmmu_dpu2: iommu@1c120000 {
+			compatible = "google,gs201-sysmmu", "samsung,exynos-sysmmu";
+			reg = <0x1c120000 0x10000>;
+			interrupts = <GIC_SPI 286 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&cmu_dpu CLK_GOUT_BLK_DPU_UID_SYSMMU_DPUD2_IPCLKPORT_CLK_S1>;
+			clock-names = "sysmmu";
+			power-domains = <&pd_dpu>;
+			access-controllers = <&s2mpu_dpu2>;
+			#iommu-cells = <0>;
+		};
+
 		s2mpu_dpu0: s2mpu@1c160000 {
 			compatible = "google,gs201-s2mpu", "google,gs101-s2mpu";
 			reg = <0x1c160000 0x10000>;
@@ -1349,6 +1382,7 @@
 			clock-names = "dma", "dpp", "apb";
 			power-domains = <&pd_dpu>;
 			access-controllers = <&s2mpu_dpu0>;
+			iommus = <&sysmmu_dpu0>;
 			status = "disabled";
 		};
 

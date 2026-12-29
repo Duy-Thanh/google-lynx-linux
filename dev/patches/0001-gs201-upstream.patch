@@ -472,10 +472,10 @@ index 000000000..21d8c1471
 +    };
 diff --git a/Documentation/devicetree/bindings/display/samsung/google,gs201-dpp.yaml b/Documentation/devicetree/bindings/display/samsung/google,gs201-dpp.yaml
 new file mode 100644
-index 000000000..1404e5e75
+index 000000000..82e1656a6
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/display/samsung/google,gs201-dpp.yaml
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,92 @@
 +# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
 +%YAML 1.2
 +---
@@ -534,6 +534,9 @@ index 000000000..1404e5e75
 +  access-controllers:
 +    maxItems: 1
 +    description: The S2MPU between the read DMA and the memory.
++
++  iommus:
++    maxItems: 1
 +
 +required:
 +  - compatible
@@ -770,6 +773,36 @@ index 000000000..7dc82ebfd
 +        interrupt-controller;
 +        #interrupt-cells = <2>;
 +    };
+diff --git a/Documentation/devicetree/bindings/iommu/samsung,sysmmu.yaml b/Documentation/devicetree/bindings/iommu/samsung,sysmmu.yaml
+index 672a0beea..070741c21 100644
+--- a/Documentation/devicetree/bindings/iommu/samsung,sysmmu.yaml
++++ b/Documentation/devicetree/bindings/iommu/samsung,sysmmu.yaml
+@@ -39,7 +39,11 @@ description: |+
+ 
+ properties:
+   compatible:
+-    const: samsung,exynos-sysmmu
++    oneOf:
++      - const: samsung,exynos-sysmmu
++      - items:
++          - const: google,gs201-sysmmu
++          - const: samsung,exynos-sysmmu
+ 
+   reg:
+     maxItems: 1
+@@ -65,6 +69,12 @@ properties:
+   "#iommu-cells":
+     const: 0
+ 
++  access-controllers:
++    maxItems: 1
++    description:
++      The S2MPU that checks the accesses behind the System MMU, page table
++      walks included.
++
+   power-domains:
+     description: |
+       Required if the System MMU is needed to gate its power.
 diff --git a/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml b/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml
 index c109c1f7a..713a4e594 100644
 --- a/Documentation/devicetree/bindings/mailbox/google,gs101-mbox.yaml

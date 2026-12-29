@@ -145,4 +145,29 @@ has the same masked-trigger problem.
    of the sysreg without clock handling (device_node_to_regmap()); the clock is a
    gate of the same CMU and the hardware ungates it on access. This replaces the
    DEV removal of the clocks properties from the dev DTS (#211, DTB flashed).
-7. SysMMU. (Touch was done first, see touch.md.)
+7. SysMMU, survey done (touch was done first, see touch.md):
+   - Three SysMMUs in DPU: 0x1c100000 (layers 0/1, the one DPP0 uses), 0x1c110000,
+     0x1c120000; non-secure IRQs SPI 280, 283, 286. All off now.
+   - Read on the phone: version 0x80200001 = v8.1, CAPA0 0x41085800, CAPA1
+     0x0000e0a1: VM register layout, no BLOCK mode. exynos-iommu.c in 7.4 has both
+     (sysmmu_v7_vm_variant, no_block). The page table entries are the same.
+     So no new driver. CONFIG_EXYNOS_IOMMU is not set yet.
+   - Differences to the downstream driver, to watch in the test: TLB prefetch
+     settings per layer (not in mainline), CTRL bit 5 (set at reset, mainline
+     clears it), QoS override bit in CFG, 32-bit instead of 36-bit IOVA (enough,
+     the DPP has a 32-bit DMA mask).
+   - The page table walks go through the S2MPU as well: the SysMMU needs it open.
+   - Hand-over: a frame read from the bootloader's buffer with the SysMMU on
+     would fault, and exynos-iommu panics on a fault. The bootloader leaves the
+     DECON trigger masked, so no frame should run before our first enable.
+   - DECON must call exynos_drm_register_dma(), or buffers stay contiguous.
+   Done (#212 driver and config, #213 with the new DTB): DPP0 reads through
+   sysmmu_dpu0 (buffer at IOVA 0xff000000, CTRL 0x5, page table set), restored
+   after every power cycle, no faults. Buffers of user space no longer come from
+   the CMA pool; only the fbdev one still asks for contiguous memory.
+   TLB prefetch: with 8 processes writing to memory as fast as they can, 90 Hz
+   drops frames (270 flips in 4.0 s instead of 3.0 s), with iommu.passthrough=1
+   just the same (4.1 s). So it is not the SysMMU but the memory bandwidth or
+   the bus priority (the memory clock and QoS are not managed yet). No drops
+   with 4 such processes, 8 busy CPUs or UFS reads.
+
