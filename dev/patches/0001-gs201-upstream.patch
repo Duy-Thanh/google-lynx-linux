@@ -1162,6 +1162,71 @@ index f0f018d86..6d4832124 100644
  
    reg:
      maxItems: 1
+diff --git a/Documentation/devicetree/bindings/power/supply/battery.yaml b/Documentation/devicetree/bindings/power/supply/battery.yaml
+index 9575ee149..80be1abc1 100644
+--- a/Documentation/devicetree/bindings/power/supply/battery.yaml
++++ b/Documentation/devicetree/bindings/power/supply/battery.yaml
+@@ -128,6 +128,18 @@ properties:
+       - description: alert when battery temperature is lower than this value
+       - description: alert when battery temperature is higher than this value
+ 
++  alert-low-temp-charge-current-microamp:
++    description: maximum charge current below the lower alert-celsius value
++
++  alert-low-temp-charge-voltage-microvolt:
++    description: maximum charge voltage below the lower alert-celsius value
++
++  alert-high-temp-charge-current-microamp:
++    description: maximum charge current above the upper alert-celsius value
++
++  alert-high-temp-charge-voltage-microvolt:
++    description: maximum charge voltage above the upper alert-celsius value
++
+   # The volt-drop* -properties describe voltage-drop for a battery, described
+   # as VDROP in:
+   # https://patentimages.storage.googleapis.com/6c/f5/17/c1d901c220f6a9/US20150032394A1.pdf
+diff --git a/Documentation/devicetree/bindings/power/supply/maxim,max17042.yaml b/Documentation/devicetree/bindings/power/supply/maxim,max17042.yaml
+index 2d9bad1c6..1fdb6a51d 100644
+--- a/Documentation/devicetree/bindings/power/supply/maxim,max17042.yaml
++++ b/Documentation/devicetree/bindings/power/supply/maxim,max17042.yaml
+@@ -43,6 +43,20 @@ properties:
+       Resistance of rsns resistor in micro Ohms (datasheet-recommended value is 10000).
+       Defining this property enables current-sense functionality.
+ 
++  maxim,thermistor-coefficients:
++    $ref: /schemas/types.yaml#/definitions/uint32-array
++    description:
++      Values of the TGain, TOff and Curve registers for the thermistor of the
++      battery. With this property the fuel gauge measures the battery
++      temperature by itself, otherwise it reports a constant after a reset.
++    items:
++      - description: TGain, gain (two's complement)
++        maximum: 0xffff
++      - description: TOff, offset (two's complement)
++        maximum: 0xffff
++      - description: Curve, second order correction
++        maximum: 0xffff
++
+   maxim,cold-temp:
+     $ref: /schemas/types.yaml#/definitions/int32
+     description:
+@@ -71,6 +85,16 @@ required:
+   - compatible
+   - reg
+ 
++if:
++  not:
++    properties:
++      compatible:
++        contains:
++          const: maxim,max77759-fg
++then:
++  properties:
++    maxim,thermistor-coefficients: false
++
+ unevaluatedProperties: false
+ 
+ examples:
 diff --git a/Documentation/devicetree/bindings/regulator/samsung,s2mpg12-regulator.yaml b/Documentation/devicetree/bindings/regulator/samsung,s2mpg12-regulator.yaml
 new file mode 100644
 index 000000000..fe2d40493
@@ -2791,6 +2856,37 @@ index 42862807b..d4d176c70 100644
  	case S2MPS11X:
  		sec_irq_chip = &s2mps11_irq_chip;
  		break;
+diff --git a/drivers/opp/of.c b/drivers/opp/of.c
+index c773766e7..d7fcbaa8a 100644
+--- a/drivers/opp/of.c
++++ b/drivers/opp/of.c
+@@ -1442,7 +1442,7 @@ _get_dt_power(struct device *dev, unsigned long *uW, unsigned long *kHz)
+ 	opp_freq = *kHz * 1000;
+ 
+ 	struct dev_pm_opp *opp __free(put_opp) =
+-		dev_pm_opp_find_freq_ceil(dev, &opp_freq);
++		dev_pm_opp_find_freq_ceil_indexed(dev, &opp_freq, 0);
+ 
+ 	if (IS_ERR(opp))
+ 		return -EINVAL;
+@@ -1495,7 +1495,7 @@ int dev_pm_opp_calc_power(struct device *dev, unsigned long *uW,
+ 	Hz = *kHz * 1000;
+ 
+ 	struct dev_pm_opp *opp __free(put_opp) =
+-		dev_pm_opp_find_freq_ceil(dev, &Hz);
++		dev_pm_opp_find_freq_ceil_indexed(dev, &Hz, 0);
+ 
+ 	if (IS_ERR(opp))
+ 		return -EINVAL;
+@@ -1521,7 +1521,7 @@ static bool _of_has_opp_microwatt_property(struct device *dev)
+ 
+ 	/* Check if at least one OPP has needed property */
+ 	struct dev_pm_opp *opp __free(put_opp) =
+-		dev_pm_opp_find_freq_ceil(dev, &freq);
++		dev_pm_opp_find_freq_ceil_indexed(dev, &freq, 0);
+ 
+ 	if (IS_ERR(opp))
+ 		return false;
 diff --git a/drivers/phy/samsung/Kconfig b/drivers/phy/samsung/Kconfig
 index b7ab40290..a4ca29d4a 100644
 --- a/drivers/phy/samsung/Kconfig
@@ -3212,6 +3308,438 @@ index bb02fb49b..30dc4a614 100644
  extern const struct samsung_pinctrl_of_match_data s3c64xx_of_data;
  extern const struct samsung_pinctrl_of_match_data s5pv210_of_data;
  
+diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
+index ae7e9b425..25bf2fc65 100644
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -85,6 +85,8 @@ struct max17042_chip {
+ 	int    irq;
+ 	int    task_period;
+ 	bool   enable_current_sense;
++	bool   has_thermistor;
++	u32    thermistor[3];	/* TGain, TOff, Curve */
+ 	bool   enable_por_init;
+ 	bool   enable_vchg_override;
+ 	bool   init_complete;
+@@ -1224,6 +1226,12 @@ static int max17042_parse_dt(struct max17042_chip *chip)
+ 		chip->enable_current_sense = true;
+ 	}
+ 
++	if (chip->chip_type == MAXIM_DEVICE_TYPE_MAX77759 &&
++	    !of_property_read_u32_array(np, "maxim,thermistor-coefficients",
++					chip->thermistor,
++					ARRAY_SIZE(chip->thermistor)))
++		chip->has_thermistor = true;
++
+ 	if (of_property_read_s32(np, "maxim,cold-temp", &chip->temp_min))
+ 		chip->temp_min = INT_MIN;
+ 	if (of_property_read_s32(np, "maxim,over-heat-temp", &chip->temp_max))
+@@ -1431,6 +1439,33 @@ static const struct power_supply_desc max17042_no_current_sense_psy_desc = {
+ 	.num_properties	= ARRAY_SIZE(max17042_battery_props) - 2,
+ };
+ 
++/*
++ * After a power-on reset the gauge expects the host to write the battery
++ * temperature (TEX). Let it measure the thermistor of the battery instead.
++ */
++static int max17042_init_thermistor(struct max17042_chip *chip)
++{
++	struct regmap *map = chip->regmap;
++	int ret;
++
++	ret = regmap_write(map, MAX17042_TGAIN, chip->thermistor[0]);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(map, MAX17042_TOFF, chip->thermistor[1]);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(map, MAX17055_Curve, chip->thermistor[2]);
++	if (ret)
++		return ret;
++
++	return regmap_update_bits(map, MAX17042_CONFIG,
++				  MAX77759_CONFIG_TEN | MAX77759_CONFIG_TEX |
++				  MAX77759_CONFIG_ETHRM,
++				  MAX77759_CONFIG_TEN | MAX77759_CONFIG_ETHRM);
++}
++
+ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq,
+ 			  enum max170xx_chip_type chip_type)
+ {
+@@ -1494,6 +1529,13 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
+ 		regmap_write(chip->regmap, MAX17042_LearnCFG, 0x0007);
+ 	}
+ 
++	if (chip->has_thermistor) {
++		ret = max17042_init_thermistor(chip);
++		if (ret)
++			return dev_err_probe(dev, ret,
++					     "failed to set up the thermistor\n");
++	}
++
+ 	chip->task_period = MAX17042_DEFAULT_TASK_PERIOD;
+ 	if (chip->chip_type == MAXIM_DEVICE_TYPE_MAX77759) {
+ 		ret = regmap_read(chip->regmap, MAX17042_TaskPeriod, &val);
+diff --git a/drivers/power/supply/max77759_charger.c b/drivers/power/supply/max77759_charger.c
+index e792327ff..57015c630 100644
+--- a/drivers/power/supply/max77759_charger.c
++++ b/drivers/power/supply/max77759_charger.c
+@@ -30,6 +30,10 @@
+ #define MAX_NUM_RETRIES				3
+ #define PSY_WORK_RETRY_DELAY_MS			10
+ 
++/* Battery temperature monitoring while an input is connected */
++#define CHG_TEMP_POLL_MS			10000
++#define CHG_TEMP_HYST_DC			20	/* 0.1 degree Celsius */
++
+ #define FOREACH_IRQ(S)			\
+ 	S(AICL),			\
+ 	S(CHGIN),			\
+@@ -71,6 +75,25 @@ static const struct linear_range chgin_ilim_ranges[] = {
+ 	LINEAR_RANGE(100000, 0x3, 0x7F, 25000),
+ };
+ 
++enum max77759_temp_zone {
++	TEMP_ZONE_NORMAL,
++	TEMP_ZONE_COLD,		/* no charging */
++	TEMP_ZONE_COOL,		/* reduced current and voltage */
++	TEMP_ZONE_WARM,		/* reduced current and voltage */
++	TEMP_ZONE_HOT,		/* no charging */
++	TEMP_ZONE_UNKNOWN,	/* temperature not available, no charging */
++};
++
++struct max77759_temp_lookup {
++	const char *charger;
++	int temp;
++};
++
++struct max77759_charge_limits {
++	u32 cc_ua;
++	u32 fv_mv;
++};
++
+ struct max77759_charger {
+ 	struct device *dev;
+ 	struct regmap *regmap;
+@@ -84,6 +107,17 @@ struct max77759_charger {
+ 	int irqs[NUM_IRQS];
+ 	struct mutex lock; /* protects the state below */
+ 	enum max77759_chgr_mode mode;
++
++	/* Limits by battery temperature, in 0.1 degree Celsius */
++	bool monitor_temp;
++	int temp_min;
++	int temp_alert_min;
++	int temp_alert_max;
++	int temp_max;
++	struct max77759_charge_limits normal;
++	struct max77759_charge_limits cool;
++	struct max77759_charge_limits warm;
++	enum max77759_temp_zone temp_zone;
+ };
+ 
+ static inline int unlock_prot_regs(struct max77759_charger *chg, bool unlock)
+@@ -122,7 +156,8 @@ static int get_online(struct max77759_charger *chg)
+ 	guard(mutex)(&chg->lock);
+ 
+ 	return (val & MAX77759_CHGR_REG_CHG_DETAILS_02_CHGIN_STS) &&
+-		(chg->mode == MAX77759_CHGR_MODE_CHG_BUCK_ON);
++		(chg->mode == MAX77759_CHGR_MODE_CHG_BUCK_ON ||
++		 chg->mode == MAX77759_CHGR_MODE_BUCK_ON);
+ }
+ 
+ static int get_status(struct max77759_charger *chg)
+@@ -148,6 +183,9 @@ static int get_status(struct max77759_charger *chg)
+ 	case MAX77759_CHGR_CHG_DTLS_SUSP_JEITA:
+ 		return POWER_SUPPLY_STATUS_NOT_CHARGING;
+ 	case MAX77759_CHGR_CHG_DTLS_OFF:
++		scoped_guard(mutex, &chg->lock)
++			if (chg->mode == MAX77759_CHGR_MODE_BUCK_ON)
++				return POWER_SUPPLY_STATUS_NOT_CHARGING;
+ 		return POWER_SUPPLY_STATUS_DISCHARGING;
+ 	default:
+ 		break;
+@@ -245,19 +283,35 @@ static int get_batt_health(struct max77759_charger *chg)
+ 
+ static int get_health(struct max77759_charger *chg)
+ {
+-	int ret;
++	int ret, online;
+ 
+-	ret = get_online(chg);
+-	if (ret < 0)
+-		return ret;
++	online = get_online(chg);
++	if (online < 0)
++		return online;
+ 
+-	if (ret) {
++	if (online) {
+ 		ret = get_chg_health(chg);
+ 		if (ret < 0 || ret != POWER_SUPPLY_HEALTH_GOOD)
+ 			return ret;
+ 	}
+ 
+-	return get_batt_health(chg);
++	ret = get_batt_health(chg);
++	/* The battery temperature is only checked while an input is connected */
++	if (ret != POWER_SUPPLY_HEALTH_GOOD || !online)
++		return ret;
++
++	switch (READ_ONCE(chg->temp_zone)) {
++	case TEMP_ZONE_COLD:
++		return POWER_SUPPLY_HEALTH_COLD;
++	case TEMP_ZONE_COOL:
++		return POWER_SUPPLY_HEALTH_COOL;
++	case TEMP_ZONE_WARM:
++		return POWER_SUPPLY_HEALTH_WARM;
++	case TEMP_ZONE_HOT:
++		return POWER_SUPPLY_HEALTH_OVERHEAT;
++	default:
++		return ret;
++	}
+ }
+ 
+ static int get_fast_charge_current(struct max77759_charger *chg)
+@@ -417,6 +471,13 @@ static const struct power_supply_desc max77759_charger_desc = {
+ 	.get_property = max77759_charger_get_property,
+ };
+ 
++/* The buck converter runs from the USB input, with or without charging */
++static bool mode_is_sink(enum max77759_chgr_mode mode)
++{
++	return mode == MAX77759_CHGR_MODE_BUCK_ON ||
++		mode == MAX77759_CHGR_MODE_CHG_BUCK_ON;
++}
++
+ static int charger_set_mode(struct max77759_charger *chg,
+ 			    enum max77759_chgr_mode mode)
+ {
+@@ -427,9 +488,9 @@ static int charger_set_mode(struct max77759_charger *chg,
+ 	if (chg->mode == mode)
+ 		return 0;
+ 
+-	if ((mode == MAX77759_CHGR_MODE_CHG_BUCK_ON ||
+-	     mode == MAX77759_CHGR_MODE_OTG_BOOST_ON) &&
+-	    chg->mode != MAX77759_CHGR_MODE_OFF) {
++	if (mode != MAX77759_CHGR_MODE_OFF &&
++	    chg->mode != MAX77759_CHGR_MODE_OFF &&
++	    !(mode_is_sink(mode) && mode_is_sink(chg->mode))) {
+ 		dev_err(chg->dev, "Invalid mode transition from %d to %d\n",
+ 			chg->mode, mode);
+ 		return -EINVAL;
+@@ -538,6 +599,139 @@ static int max77759_init_irqhandler(struct max77759_charger *chg)
+ 	return 0;
+ }
+ 
++static void max77759_init_temp_limits(struct max77759_charger *chg,
++				      struct power_supply_battery_info *info)
++{
++	/* Leave room for the hysteresis where there is no limit */
++	chg->temp_min = info->temp_min > INT_MIN ?
++		info->temp_min * 10 : INT_MIN / 2;
++	chg->temp_alert_min = info->temp_alert_min > INT_MIN ?
++		info->temp_alert_min * 10 : INT_MIN / 2;
++	chg->temp_alert_max = info->temp_alert_max < INT_MAX ?
++		info->temp_alert_max * 10 : INT_MAX / 2;
++	chg->temp_max = info->temp_max < INT_MAX ?
++		info->temp_max * 10 : INT_MAX / 2;
++
++	chg->cool = chg->normal;
++	if (info->alert_low_temp_charge_current_ua > 0)
++		chg->cool.cc_ua = info->alert_low_temp_charge_current_ua;
++	if (info->alert_low_temp_charge_voltage_uv > 0)
++		chg->cool.fv_mv = info->alert_low_temp_charge_voltage_uv / 1000;
++
++	chg->warm = chg->normal;
++	if (info->alert_high_temp_charge_current_ua > 0)
++		chg->warm.cc_ua = info->alert_high_temp_charge_current_ua;
++	if (info->alert_high_temp_charge_voltage_uv > 0)
++		chg->warm.fv_mv = info->alert_high_temp_charge_voltage_uv / 1000;
++
++	chg->monitor_temp = info->temp_min > INT_MIN || info->temp_max < INT_MAX;
++}
++
++static int __get_battery_temp(struct power_supply *psy, void *data)
++{
++	struct max77759_temp_lookup *t = data;
++	union power_supply_propval val;
++	int i;
++
++	if (psy->desc->type != POWER_SUPPLY_TYPE_BATTERY)
++		return 0;
++
++	for (i = 0; i < psy->num_supplies; i++) {
++		if (strcmp(psy->supplied_from[i], t->charger))
++			continue;
++
++		if (power_supply_get_property(psy, POWER_SUPPLY_PROP_TEMP, &val))
++			return 0;
++
++		t->temp = val.intval;
++		return 1;
++	}
++
++	return 0;
++}
++
++static enum max77759_temp_zone get_temp_zone(struct max77759_charger *chg)
++{
++	enum max77759_temp_zone old = chg->temp_zone;
++	struct max77759_temp_lookup t = {
++		.charger = chg->psy->desc->name,
++	};
++	int cold = chg->temp_min, cool = chg->temp_alert_min;
++	int warm = chg->temp_alert_max, hot = chg->temp_max;
++
++	if (power_supply_for_each_psy(&t, __get_battery_temp) != 1)
++		return TEMP_ZONE_UNKNOWN;
++
++	/* Leaving a zone towards the normal range takes some more degrees */
++	if (old == TEMP_ZONE_COLD)
++		cold += CHG_TEMP_HYST_DC;
++	if (old == TEMP_ZONE_COLD || old == TEMP_ZONE_COOL)
++		cool += CHG_TEMP_HYST_DC;
++	if (old == TEMP_ZONE_HOT)
++		hot -= CHG_TEMP_HYST_DC;
++	if (old == TEMP_ZONE_HOT || old == TEMP_ZONE_WARM)
++		warm -= CHG_TEMP_HYST_DC;
++
++	if (t.temp < cold)
++		return TEMP_ZONE_COLD;
++	if (t.temp >= hot)
++		return TEMP_ZONE_HOT;
++	if (t.temp < cool)
++		return TEMP_ZONE_COOL;
++	if (t.temp >= warm)
++		return TEMP_ZONE_WARM;
++
++	return TEMP_ZONE_NORMAL;
++}
++
++/* Apply the limits for the battery temperature, get the mode to charge with */
++static int update_temp_limits(struct max77759_charger *chg,
++			      enum max77759_chgr_mode *mode)
++{
++	static const char * const names[] = {
++		[TEMP_ZONE_NORMAL] = "normal",
++		[TEMP_ZONE_COLD] = "too cold, not charging",
++		[TEMP_ZONE_COOL] = "cool, charging slowly",
++		[TEMP_ZONE_WARM] = "warm, charging slowly",
++		[TEMP_ZONE_HOT] = "too hot, not charging",
++		[TEMP_ZONE_UNKNOWN] = "unknown, not charging",
++	};
++	const struct max77759_charge_limits *limits = &chg->normal;
++	enum max77759_temp_zone zone;
++	int ret;
++
++	*mode = MAX77759_CHGR_MODE_CHG_BUCK_ON;
++	if (!chg->monitor_temp)
++		return 0;
++
++	zone = get_temp_zone(chg);
++	if (zone == TEMP_ZONE_COLD || zone == TEMP_ZONE_HOT ||
++	    zone == TEMP_ZONE_UNKNOWN)
++		*mode = MAX77759_CHGR_MODE_BUCK_ON;
++
++	if (zone == chg->temp_zone)
++		return 0;
++
++	if (zone == TEMP_ZONE_COOL || zone == TEMP_ZONE_COLD)
++		limits = &chg->cool;
++	else if (zone != TEMP_ZONE_NORMAL)
++		limits = &chg->warm;
++
++	ret = set_fast_charge_current_limit(chg, limits->cc_ua);
++	if (ret)
++		return ret;
++
++	ret = set_float_voltage_limit(chg, limits->fv_mv);
++	if (ret)
++		return ret;
++
++	dev_info(chg->dev, "battery temperature %s\n", names[zone]);
++	WRITE_ONCE(chg->temp_zone, zone);
++	power_supply_changed(chg->psy);
++
++	return 0;
++}
++
+ static int max77759_charger_init(struct max77759_charger *chg)
+ {
+ 	struct power_supply_battery_info *info;
+@@ -559,6 +753,10 @@ static int max77759_charger_init(struct max77759_charger *chg)
+ 	} else {
+ 		fv = info->constant_charge_voltage_max_uv / 1000;
+ 		fast_chg_curr = info->constant_charge_current_max_ua;
++
++		chg->normal.cc_ua = fast_chg_curr;
++		chg->normal.fv_mv = fv;
++		max77759_init_temp_limits(chg, info);
+ 	}
+ 
+ 	ret = set_fast_charge_current_limit(chg, fast_chg_curr);
+@@ -596,6 +794,7 @@ static void psy_work_item(struct work_struct *work)
+ 	struct max77759_charger *chg =
+ 		container_of(work, struct max77759_charger, psy_work.work);
+ 	union power_supply_propval current_limit, online;
++	enum max77759_chgr_mode mode;
+ 	int ret;
+ 
+ 	ret = power_supply_get_property(chg->tcpm_psy,
+@@ -625,7 +824,19 @@ static void psy_work_item(struct work_struct *work)
+ 			goto err;
+ 		}
+ 
+-		charger_set_mode(chg, MAX77759_CHGR_MODE_CHG_BUCK_ON);
++		ret = update_temp_limits(chg, &mode);
++		if (ret) {
++			dev_err(chg->dev,
++				"Unable to set temperature limits, ret=%d\n",
++				ret);
++			goto err;
++		}
++
++		charger_set_mode(chg, mode);
++
++		if (chg->monitor_temp)
++			schedule_delayed_work(&chg->psy_work,
++					      msecs_to_jiffies(CHG_TEMP_POLL_MS));
+ 	} else {
+ 		charger_set_mode(chg, MAX77759_CHGR_MODE_OFF);
+ 	}
+@@ -671,7 +882,8 @@ static int psy_changed(struct notifier_block *nb, unsigned long evt, void *data)
+ 	scoped_guard(mutex, &chg->retry_lock)
+ 		chg->psy_work_retry_cnt = 0;
+ 
+-	schedule_delayed_work(&chg->psy_work, 0);
++	/* The work may be waiting for the next temperature check */
++	mod_delayed_work(system_percpu_wq, &chg->psy_work, 0);
+ 
+ 	return NOTIFY_OK;
+ }
+diff --git a/drivers/power/supply/power_supply_core.c b/drivers/power/supply/power_supply_core.c
+index 8196d23af..77e4d81d4 100644
+--- a/drivers/power/supply/power_supply_core.c
++++ b/drivers/power/supply/power_supply_core.c
+@@ -860,6 +860,15 @@ int power_supply_get_battery_info(struct power_supply *psy,
+ 	fwnode_property_read_u32(fwnode, "factory-internal-resistance-micro-ohms",
+ 			     &info->factory_internal_resistance_uohm);
+ 
++	fwnode_property_read_u32(fwnode, "alert-low-temp-charge-current-microamp",
++				 &info->alert_low_temp_charge_current_ua);
++	fwnode_property_read_u32(fwnode, "alert-low-temp-charge-voltage-microvolt",
++				 &info->alert_low_temp_charge_voltage_uv);
++	fwnode_property_read_u32(fwnode, "alert-high-temp-charge-current-microamp",
++				 &info->alert_high_temp_charge_current_ua);
++	fwnode_property_read_u32(fwnode, "alert-high-temp-charge-voltage-microvolt",
++				 &info->alert_high_temp_charge_voltage_uv);
++
+ 	if (!fwnode_property_read_u32_array(fwnode, "ambient-celsius",
+ 					    min_max, ARRAY_SIZE(min_max))) {
+ 		info->temp_ambient_alert_min = min_max[0];
 diff --git a/drivers/regulator/s2mps11.c b/drivers/regulator/s2mps11.c
 index 3c77b59ea..cac0a0473 100644
 --- a/drivers/regulator/s2mps11.c
@@ -3540,6 +4068,31 @@ index 1a5dfdc97..c30cceb8e 100644
 diff --git a/drivers/soc/samsung/gs201-fbprobe.c b/drivers/soc/samsung/gs201-fbprobe.c
 deleted file mode 100644
 index e69de29bb..000000000
+diff --git a/drivers/thermal/devfreq_cooling.c b/drivers/thermal/devfreq_cooling.c
+index 283c2c966..1f9ff0785 100644
+--- a/drivers/thermal/devfreq_cooling.c
++++ b/drivers/thermal/devfreq_cooling.c
+@@ -151,9 +151,9 @@ static unsigned long get_voltage(struct devfreq *df, unsigned long freq)
+ 	unsigned long voltage;
+ 	struct dev_pm_opp *opp;
+ 
+-	opp = dev_pm_opp_find_freq_exact(dev, freq, true);
++	opp = dev_pm_opp_find_freq_exact_indexed(dev, freq, 0, true);
+ 	if (PTR_ERR(opp) == -ERANGE)
+-		opp = dev_pm_opp_find_freq_exact(dev, freq, false);
++		opp = dev_pm_opp_find_freq_exact_indexed(dev, freq, 0, false);
+ 
+ 	if (IS_ERR(opp)) {
+ 		dev_err_ratelimited(dev, "Failed to find OPP for frequency %lu: %pe\n",
+@@ -360,7 +360,7 @@ static int devfreq_cooling_gen_tables(struct devfreq_cooling_device *dfc,
+ 	for (i = 0, freq = ULONG_MAX; i < num_opps; i++, freq--) {
+ 		struct dev_pm_opp *opp;
+ 
+-		opp = dev_pm_opp_find_freq_floor(dev, &freq);
++		opp = dev_pm_opp_find_freq_floor_indexed(dev, &freq, 0);
+ 		if (IS_ERR(opp)) {
+ 			kfree(dfc->freq_table);
+ 			return PTR_ERR(opp);
 diff --git a/drivers/thermal/samsung/acpm-tmu.c b/drivers/thermal/samsung/acpm-tmu.c
 index b86dfa3c3..0d65a120f 100644
 --- a/drivers/thermal/samsung/acpm-tmu.c
@@ -3878,6 +4431,18 @@ index 265e01467..a3bf22969 100644
  	{ .compatible = "google,gs101-ufs",
  	  .data	      = &gs101_ufs_drvs },
  	{ .compatible = "samsung,exynos7-ufs",
+diff --git a/include/linux/mfd/max77759.h b/include/linux/mfd/max77759.h
+index 7c0b13219..10f400e97 100644
+--- a/include/linux/mfd/max77759.h
++++ b/include/linux/mfd/max77759.h
+@@ -205,6 +205,7 @@ enum max77759_chgr_chg_dtls_states {
+ 
+ enum max77759_chgr_mode {
+ 	MAX77759_CHGR_MODE_OFF = 0x0,
++	MAX77759_CHGR_MODE_BUCK_ON = 0x4,
+ 	MAX77759_CHGR_MODE_CHG_BUCK_ON = 0x5,
+ 	MAX77759_CHGR_MODE_OTG_BOOST_ON = 0xA,
+ };
 diff --git a/include/linux/mfd/samsung/core.h b/include/linux/mfd/samsung/core.h
 index e489ca0d5..073121393 100644
 --- a/include/linux/mfd/samsung/core.h
@@ -4277,3 +4842,19 @@ index 000000000..df7e8c890
 +};
 +
 +#endif /* __LINUX_MFD_S2MPG13_H */
+diff --git a/include/linux/power/max17042_battery.h b/include/linux/power/max17042_battery.h
+index 810e068ea..8e5e0e9b5 100644
+--- a/include/linux/power/max17042_battery.h
++++ b/include/linux/power/max17042_battery.h
+@@ -172,6 +172,11 @@ enum max17047_register {
+ 	MAX17047_QRTbl30	= 0x42,
+ };
+ 
++/* CONFIG bits of the MAX77759 */
++#define MAX77759_CONFIG_TEN	BIT(9)	/* measure the temperature */
++#define MAX77759_CONFIG_TEX	BIT(8)	/* temperature written by the host */
++#define MAX77759_CONFIG_ETHRM	BIT(4)	/* thermistor bias */
++
+ enum max77759_register {
+ 	MAX77759_AvgTA0		= 0x26,
+ 	MAX77759_AtTTF		= 0x33,

@@ -73,3 +73,67 @@ measured: the battery was in its constant voltage phase.
 
 Before upstreaming: the `google,gs201-dtzpc` nodes have no `clocks`, because
 the CMUs of these blocks have no driver; the binding was relaxed for that.
+
+## Battery temperature (was a constant 22 C, fixed 2026-12-29)
+max170xx_battery always reported 22.0 C: TEMP (0x08) stays at 0x1600, also during 15 min of
+heavy GPU load with the SoC at 83 C. CONFIG (0x1d) = 0x2350 is the reset
+value and has TEX (bit 8) set: the host must supply the temperature, nobody does. Until T1 the
+kernel could not see a hot battery, neither for thermal limits nor for charging.
+
+Cause: mainline max17042 leaves the MAX77759 gauge at its reset values. Downstream loads,
+from gs201-lynx-battery-data.dtsi, CONFIG 0x4217 (TEX off, thermistor bias on), TGain
+0xED51, TOff 0x1EBA, TCurve 0x0014 and MiscCfg 0x3870; then the gauge measures the pack
+thermistor itself. AIN0 (0x27) already changes (0x5942 just after the GPU soak, 0x6302 ten
+minutes later). With (AIN0 * TGain / 16384 + 2 * TOff) / 256 that is about 35 and 32.5 C;
+checked against the 10k thermistor table of the MAX1726x user guide (UG6597): 22.5..24.1 C
+at a ratio of 50 %, which is 25 C, so good to about 3 C.
+
+T1 DONE (#217 in boot_b, vkb-220-btemp.img): 33.8 C after boot (estimate from AIN0 31.3),
+34.6 C after 2 min of GPU load; capacity and charging unchanged. New property
+`maxim,thermistor-coefficients` (TGain, TOff, Curve) for maxim,max77759-fg; max17042 writes
+them at probe, sets TEN + ETHRM and clears TEX in CONFIG. The values are the same for all
+four lynx packs downstream. Everything else in CONFIG stays as it is.
+The mainline charger driver sets no temperature limit; it only reports the state in which the
+charger IC suspends by itself because of the battery thermistor (SUSP_BATT_THM). Whether
+that protection is active on lynx is unknown.
+
+## T2: charging by battery temperature (DONE 2026-12-29, #218 in boot_b)
+Images: #218 boot-218-chgtemp.img, vkb-221-chgtemp.img.
+
+lynx uses the table of downstream gs201-cloudripper-battery.dtsi (included by
+gs201-lynx-common.dtsi). Current in % of 4300 mAh, by charge voltage:
+
+| Battery | up to 4.20 V | up to 4.30 V | up to 4.45 V |
+|---|---|---|---|
+| < 0 C or >= 55 C | no charging | | |
+| 0..10 C | 30 (1290 mA) | 10 | 0 |
+| 10..20 C | 50 | 30 (1290 mA) | 30 |
+| 20..42 C | 100 | 70 (3010 mA) | 50 |
+| 42..46 C | 80 | 50 (2150 mA) | 50 |
+| 46..48 C | 50 | 50 | 0 |
+| 48..55 C | 30 | 0 | 0 |
+
+Before T2 mainline used 2267 mA / 4.30 V at any temperature, more than this table allows
+below 20 C and above 42 C.
+
+T2 stays inside the table and is stricter when hot:
+
+| Battery | Charging |
+|---|---|
+| < 0 C, >= 46 C, or no reading | off (mode 0x4, BUCK_ON), USB still feeds the phone |
+| 0..20 C and 42..46 C | 1267 mA, 4.20 V |
+| 20..42 C | 2267 mA, 4.30 V as before |
+
+- 2 C hysteresis towards normal, checked on every Type-C event and every 10 s.
+- Uses the existing power_supply_battery_info fields (temp_min/max, temp_alert_*,
+  alert_*_temp_charge_*); new are four DT properties in battery.yaml for the last ones.
+- Boards without operating-range-celsius behave as before.
+- The charger's own JEITA block is enabled (CNFG_08 = 0x05, reset value) but its
+  warm/cool actions are off and its trip temperatures are not documented: at best a backstop.
+- Not covered: during system suspend nothing polls the temperature.
+- Tested with `dev/tools/chg-temp-test.sh` (shifts TOff of the gauge, restores it): all
+  zones, both hysteresis directions and an unbound gauge give the right mode, current,
+  voltage and health.
+- Seen: with the limit at 4.20 V and the battery above it (4.26 V) the battery feeds part of
+  the phone, 60..330 mA, until it is down to 4.20 V, although USB is connected; status still
+  says "Charging" in the cool/warm zones then.

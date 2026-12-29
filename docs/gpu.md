@@ -44,8 +44,8 @@ after boot. BUCK2 (S) = 550 mV, BUCK8 (S) = 550 mV. GPU registers were NOT read.
 - G2 DONE: own Mesa 26.2.7 build in /opt/mesa-g710, off-screen test, kmscube.
 - G3 a: six OPPs with two clocks (L2/top + shader), panthor patch that scales both;
   DONE (vkb-217-opp.img, build/b1/gpu3). b DONE: every OPP tested with
-  panthor-fixed.ko (no automatic scaling), see below. c: passive trip + cooling map; devfreq_cooling.c also needs
-  dev_pm_opp_find_freq_floor_indexed(). d: automatic scaling, heavy load.
+  panthor-fixed.ko (no automatic scaling), see below. c DONE with #216 (fastboot boot) + vkb-218-cool.img.
+  d DONE (opp-suspend, vkb-219-susp.img; #216 in boot_b).
 - G4 CMU_G3D save/restore + runtime power off; 15-min soak.
 
 ## G1 result (2026-12-29)
@@ -112,7 +112,21 @@ in downstream cal-if/fvmap.h). Rails read live from the PMIC under load:
 
 `dev/tools/gpu-opp-step.sh`: 6000 gltest rounds + tibtest at each OPP, 0 wrong pixels, no
 kernel messages, 49 C at most. gltest is a light load, so heat is still to be tested (d).
-Until c is done /root/gpu/load.sh loads panthor-fixed.ko, which stays at 302 MHz.
+/root/gpu/load.sh now loads panthor.ko with automatic scaling.
 Loading panthor now gives two WARNINGs (assert_single_clk) and "Failed to register cooling
 device": dev_pm_opp_of_register_em() (drivers/opp/of.c) and devfreq_cooling.c use the
-single-clock OPP lookups. Harmless for G3b, no cooling device though; to be fixed in c.
+single-clock OPP lookups. Fixed in #216 (indexed lookups).
+
+## G3c/G3d result (2026-12-29, kernel #216)
+- Cooling device `devfreq-28000000.gpu`, 5 states. With emul_temp rising from 86 to 94 C
+  the GPU goes 996 -> 885 -> 750 -> 603 -> 470 -> 302 MHz and back up when it falls;
+  at a constant 90 C step_wise stays one step down (by design).
+- simple_ondemand: kmscube holds 60 fps at 302 MHz, heavy load goes straight to 996.
+- `dev/tools/gpu-soak.sh`, 15 min of `glburn` (1080x2400, 96-step shader): 34301 frames,
+  38 fps (12.4 at 302 MHz), 687 checks bit-identical to the 302 MHz frame, GPU 83 C at
+  most, so the 85 C trip was never reached; no kernel messages.
+- Found: with the GPU suspended devfreq stops at the last OPP (996 MHz, 712 mV). Fix:
+  `opp-suspend` on the 302 MHz OPP (vkb-219-susp.img): back at 302 MHz /
+  550 mV one second after the load, 20/20 short bursts.
+- Found: the battery temperature is not real, see power-thermal.md. The 45 C battery
+  stop of the soak could therefore never trigger.

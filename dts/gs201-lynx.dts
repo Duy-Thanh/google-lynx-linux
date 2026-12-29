@@ -24,6 +24,25 @@
 	};
 
 	/*
+	 * Charge limits: inside the downstream table (chg-temp-limits 0 10 20 42
+	 * 46 48 55 C, chg-cc-limits in % of 4300 mAh), which allows charging up
+	 * to 55 C. Here it stops at 46 C, and below 20 C and above 42 C it is
+	 * limited to 0.3 C and 4.2 V, the smallest downstream values there.
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <4300000>;
+		constant-charge-current-max-microamp = <2266770>;
+		constant-charge-voltage-max-microvolt = <4300000>;
+		operating-range-celsius = <0 46>;
+		alert-celsius = <20 42>;
+		alert-low-temp-charge-current-microamp = <1266720>;
+		alert-low-temp-charge-voltage-microvolt = <4200000>;
+		alert-high-temp-charge-current-microamp = <1266720>;
+		alert-high-temp-charge-voltage-microvolt = <4200000>;
+	};
+
+	/*
 	 * DEV stage 3a-5: reboot reasons for ABL in the MAX77759 nvmem, values
 	 * from gs101-pixel-common.dtsi (same ABL family). Only bootloader and
 	 * recovery for now.
@@ -371,6 +390,7 @@
 		compatible = "maxim,max77759-fg";
 		reg = <0x36>;
 		shunt-resistor-micro-ohms = <5000>;
+		maxim,thermistor-coefficients = <0xed51 0x1eba 0x0014>;
 		power-supplies = <&max77759_pmic>;
 	};
 
@@ -378,8 +398,8 @@
 	 * MAX77759 top/PMIC + charger, DEV stage 3a-4: mainline max77759 MFD
 	 * and max77759-charger, as gs101-pixel-common.dtsi. INTB is gpa9-4 on
 	 * lynx (downstream max77759 irq-gpio), gpa8-3 on Pixel 6. The charger
-	 * driver programs CC 2.27 A / FV 4.30 V (its defaults, no
-	 * monitored-battery yet) and follows the TCPM power supply.
+	 * driver programs the limits of &battery for the temperature that the
+	 * fuel gauge measures, and follows the TCPM power supply.
 	 */
 	max77759_pmic: pmic@66 {
 		compatible = "maxim,max77759";
@@ -389,6 +409,7 @@
 		interrupt-controller;
 		#interrupt-cells = <2>;
 		power-supplies = <&maxtcpci>;
+		monitored-battery = <&battery>;
 
 		/* DEV stage 3a-5: boot-mode cells read by ABL, as on Pixel 6 */
 		nvmem-0 {
