@@ -1026,6 +1026,104 @@ index 000000000..db53c5f8e
 +            };
 +        };
 +    };
+diff --git a/Documentation/devicetree/bindings/pci/google,gs201-pcie.yaml b/Documentation/devicetree/bindings/pci/google,gs201-pcie.yaml
+new file mode 100644
+index 000000000..4db92c3db
+--- /dev/null
++++ b/Documentation/devicetree/bindings/pci/google,gs201-pcie.yaml
+@@ -0,0 +1,92 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/pci/google,gs201-pcie.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Google gs201 PCIe host controller
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++description:
++  Synopsys DesignWare PCIe controller with a Samsung sub controller. It raises
++  one interrupt for its own events and for the MSIs.
++
++allOf:
++  - $ref: /schemas/pci/snps,dw-pcie.yaml#
++
++properties:
++  compatible:
++    const: google,gs201-pcie
++
++  reg:
++    items:
++      - description: Data Bus Interface (DBI) and iATU registers
++      - description: Sub controller (ELBI) registers
++      - description: PCIe configuration space
++
++  reg-names:
++    items:
++      - const: dbi
++      - const: elbi
++      - const: config
++
++  interrupts:
++    maxItems: 1
++
++  clocks:
++    items:
++      - description: DBI clock
++      - description: AXI slave clock
++      - description: AXI master clock
++      - description: Sub controller register clock
++
++  clock-names:
++    items:
++      - const: dbi
++      - const: slv
++      - const: mstr
++      - const: pclk
++
++  phys:
++    maxItems: 1
++
++  reset-gpios:
++    maxItems: 1
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - interrupts
++  - clocks
++  - clock-names
++  - phys
++  - reset-gpios
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    pcie@14800000 {
++        compatible = "google,gs201-pcie";
++        reg = <0x14800000 0x301000>, <0x14520000 0x1400>, <0x60ffe000 0x2000>;
++        reg-names = "dbi", "elbi", "config";
++        device_type = "pci";
++        #address-cells = <3>;
++        #size-cells = <2>;
++        ranges = <0x02000000 0 0x60000000 0x60000000 0 0xff0000>;
++        bus-range = <0x00 0xff>;
++        interrupts = <GIC_SPI 428 IRQ_TYPE_LEVEL_HIGH>;
++        clocks = <&cmu_hsi2 1>, <&cmu_hsi2 2>, <&cmu_hsi2 3>, <&cmu_hsi2 4>;
++        clock-names = "dbi", "slv", "mstr", "pclk";
++        num-lanes = <1>;
++        max-link-speed = <2>;
++        phys = <&pcie1_phy>;
++        reset-gpios = <&gph2 0 GPIO_ACTIVE_LOW>;
++    };
++...
 diff --git a/Documentation/devicetree/bindings/phy/google,gs201-mipi-dphy.yaml b/Documentation/devicetree/bindings/phy/google,gs201-mipi-dphy.yaml
 new file mode 100644
 index 000000000..9df25b51c
@@ -1101,6 +1199,97 @@ index 000000000..9df25b51c
 +        #phy-cells = <0>;
 +        samsung,sysreg = <&sysreg_disp>;
 +    };
+diff --git a/Documentation/devicetree/bindings/phy/google,gs201-pcie-phy.yaml b/Documentation/devicetree/bindings/phy/google,gs201-pcie-phy.yaml
+new file mode 100644
+index 000000000..08ead7e21
+--- /dev/null
++++ b/Documentation/devicetree/bindings/phy/google,gs201-pcie-phy.yaml
+@@ -0,0 +1,85 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/phy/google,gs201-pcie-phy.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Google gs201 PCIe PHY
++
++maintainers:
++  - Nekkochan <nekkochan0x0007@proton.me>
++
++properties:
++  compatible:
++    const: google,gs201-pcie-phy
++
++  reg:
++    items:
++      - description: PMA, common part and two lanes
++      - description: PCS
++      - description: PHY resets in the sub controller of the PCIe controller
++
++  reg-names:
++    items:
++      - const: pma
++      - const: pcs
++      - const: reset
++
++  clocks:
++    items:
++      - description: Reference clock
++      - description: PMA register clock
++      - description: PCS register clock
++      - description: Sub controller register clock
++
++  clock-names:
++    items:
++      - const: ref
++      - const: pma
++      - const: pcs
++      - const: reset
++
++  "#phy-cells":
++    const: 0
++
++  samsung,pmu-syscon:
++    $ref: /schemas/types.yaml#/definitions/phandle-array
++    items:
++      - items:
++          - description: PMU system controller
++          - description: offset of the PHY isolation register
++    description: PMU register that isolates the PHY
++
++  vdd085-supply:
++    description: 0.85 V supply
++
++  vdd18-supply:
++    description: 1.8 V supply
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - clocks
++  - clock-names
++  - "#phy-cells"
++  - samsung,pmu-syscon
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/google,gs201.h>
++
++    phy@14550000 {
++        compatible = "google,gs201-pcie-phy";
++        reg = <0x14550000 0x2000>, <0x14540000 0x1000>, <0x14521400 0xc>;
++        reg-names = "pma", "pcs", "reset";
++        clocks = <&cmu_hsi2 1>, <&cmu_hsi2 2>, <&cmu_hsi2 3>, <&cmu_hsi2 4>;
++        clock-names = "ref", "pma", "pcs", "reset";
++        #phy-cells = <0>;
++        samsung,pmu-syscon = <&pmu_system_controller 0x3ec4>;
++        vdd085-supply = <&ldo3s>;
++        vdd18-supply = <&ldo18s>;
++    };
++...
 diff --git a/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml b/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml
 index 2b20c0a5e..d8b569cf4 100644
 --- a/Documentation/devicetree/bindings/phy/samsung,ufs-phy.yaml
@@ -3008,14 +3197,70 @@ index c773766e7..d7fcbaa8a 100644
  
  	if (IS_ERR(opp))
  		return false;
+diff --git a/drivers/pci/controller/dwc/Kconfig b/drivers/pci/controller/dwc/Kconfig
+index 0a0d56fcf..108f9e7e2 100644
+--- a/drivers/pci/controller/dwc/Kconfig
++++ b/drivers/pci/controller/dwc/Kconfig
+@@ -392,6 +392,17 @@ config PCIE_ROCKCHIP_DW_EP
+ 	  Enables support for the DesignWare PCIe controller in the
+ 	  Rockchip SoC (except RK3399) to work in endpoint mode.
+ 
++config PCIE_GS201
++	tristate "Google gs201 PCIe controller"
++	depends on ARCH_EXYNOS || COMPILE_TEST
++	depends on PCI_MSI
++	select PCIE_DW_HOST
++	select PCI_PWRCTRL_PWRSEQ if ARCH_EXYNOS
++	help
++	  Say Y or M here to support the PCIe controllers of the Google gs201
++	  (Tensor G2) SoC in host mode. On the Pixel 7a the Wi-Fi chip is
++	  behind one of them. It also needs the PHY driver, PHY_GS201_PCIE.
++
+ config PCI_EXYNOS
+ 	tristate "Samsung Exynos PCIe controller"
+ 	depends on ARCH_EXYNOS || COMPILE_TEST
+diff --git a/drivers/pci/controller/dwc/Makefile b/drivers/pci/controller/dwc/Makefile
+index d4f88cfc6..89ce4c1e5 100644
+--- a/drivers/pci/controller/dwc/Makefile
++++ b/drivers/pci/controller/dwc/Makefile
+@@ -8,6 +8,7 @@ obj-$(CONFIG_PCIE_AMD_MDB) += pcie-amd-mdb.o
+ obj-$(CONFIG_PCIE_ANDES_QILAI) += pcie-andes-qilai.o
+ obj-$(CONFIG_PCIE_ESWIN) += pcie-eswin.o
+ obj-$(CONFIG_PCI_DRA7XX) += pci-dra7xx.o
++obj-$(CONFIG_PCIE_GS201) += pcie-gs201.o
+ obj-$(CONFIG_PCI_EXYNOS) += pci-exynos.o
+ obj-$(CONFIG_PCIE_FU740) += pcie-fu740.o
+ obj-$(CONFIG_PCI_IMX6) += pci-imx6.o
+diff --git a/drivers/pci/controller/dwc/pcie-designware-host.c b/drivers/pci/controller/dwc/pcie-designware-host.c
+index bbb02458a..1d076bb62 100644
+--- a/drivers/pci/controller/dwc/pcie-designware-host.c
++++ b/drivers/pci/controller/dwc/pcie-designware-host.c
+@@ -85,6 +85,7 @@ void dw_handle_msi_irq(struct dw_pcie_rp *pp)
+ 			generic_handle_demux_domain_irq(pp->msi_irq_domain, irq_off + pos);
+ 	}
+ }
++EXPORT_SYMBOL_GPL(dw_handle_msi_irq);
+ 
+ /* Chained MSI interrupt service routine */
+ static void dw_chained_msi_isr(struct irq_desc *desc)
 diff --git a/drivers/phy/samsung/Kconfig b/drivers/phy/samsung/Kconfig
-index b7ab40290..a4ca29d4a 100644
+index b7ab40290..97649d1fe 100644
 --- a/drivers/phy/samsung/Kconfig
 +++ b/drivers/phy/samsung/Kconfig
-@@ -29,6 +29,19 @@ config PHY_EXYNOS_PCIE
+@@ -29,6 +29,29 @@ config PHY_EXYNOS_PCIE
  	  Enable PCIe PHY support for Exynos SoC series.
  	  This driver provides PHY interface for Exynos PCIe controller.
  
++config PHY_GS201_PCIE
++	tristate "Google gs201 PCIe PHY driver"
++	depends on ARCH_EXYNOS || COMPILE_TEST
++	depends on HAS_IOMEM && OF
++	select GENERIC_PHY
++	select MFD_SYSCON
++	help
++	  Enable this to support the PHY of the PCIe controllers of the Google
++	  gs201 (Tensor G2) SoC.
++
 +config PHY_GS101_MIPI_DPHY
 +	tristate "Google gs101/gs201 MIPI D-PHY driver"
 +	depends on ARCH_EXYNOS || COMPILE_TEST
@@ -3033,13 +3278,14 @@ index b7ab40290..a4ca29d4a 100644
  	tristate "Exynos SoC series UFS PHY driver"
  	depends on OF && (ARCH_EXYNOS || COMPILE_TEST)
 diff --git a/drivers/phy/samsung/Makefile b/drivers/phy/samsung/Makefile
-index 342682638..fc3b10068 100644
+index 342682638..163e6ae4c 100644
 --- a/drivers/phy/samsung/Makefile
 +++ b/drivers/phy/samsung/Makefile
-@@ -2,6 +2,7 @@
+@@ -2,6 +2,8 @@
  obj-$(CONFIG_PHY_EXYNOS_DP_VIDEO)	+= phy-exynos-dp-video.o
  obj-$(CONFIG_PHY_EXYNOS_MIPI_VIDEO)	+= phy-exynos-mipi-video.o
  obj-$(CONFIG_PHY_EXYNOS_PCIE)		+= phy-exynos-pcie.o
++obj-$(CONFIG_PHY_GS201_PCIE)		+= phy-gs201-pcie.o
 +obj-$(CONFIG_PHY_GS101_MIPI_DPHY)	+= phy-gs101-mipi-dphy.o
  obj-$(CONFIG_PHY_SAMSUNG_UFS)		+= phy-exynos-ufs.o
  phy-exynos-ufs-y			+= phy-gs101-ufs.o

@@ -1,10 +1,12 @@
-# Wi-Fi and Bluetooth - survey 2026-12-29 (source only, nothing run)
+# Wi-Fi and Bluetooth - PCIe link up 2026-12-29 (W1 done)
 
 The chip is Qualcomm WCN6740 = QCA6490 (PCI 17cb:1103), not Broadcom. Mainline calls it
 WCN6855: `ath11k_pci` for Wi-Fi, `hci_qca` for Bluetooth. Both are already built as modules.
 
 Sources: downstream `gs201-lynx-wlan.dtsi`, `gs201-lynx-bluetooth.dtsi`, `gs201-pcie.dtsi`,
-`gs201-common.dtsi`, `pci/controller/dwc/pcie-exynos-{rc,gs201-rc-cal}.c`, `wlan/wcn6740/cnss2`.
+`gs201-common.dtsi`, `pci/controller/dwc-whi/pcie-exynos-{rc,gs201-rc-cal}.c`, `wlan/wcn6740/cnss2`.
+Careful: `pci/controller/dwc/` next to it is for a later SoC and differs (resets, lock checks,
+PHY bits). `devices/google/gs201/BUILD.bazel` names `dwc-whi`.
 
 ## Hardware
 | Item | Value |
@@ -30,8 +32,7 @@ gph2-5 feeds both Wi-Fi and BT, so one driver has to own it (pwrseq-qcom-wcn).
 | PCIe controller | `pci-exynos.c` knows only exynos5433, other register layout -> new variant |
 | PCIe PHY | none for gs101/gs201 -> new; the downstream table is about 200 writes |
 
-A web search found no gs101 PCIe series. The local lore index has no PCIe mails, so check
-lore again before writing.
+Two web searches found no gs101 PCIe series on lore.
 
 ## Firmware
 In the factory `vendor.img` (/vendor/firmware), extracted to `build/b1/wlan/fw`. Do not commit.
@@ -50,7 +51,7 @@ the board data must come from the phone. When to use the "g" files is open too.
 - PCIe registers hang the bus without clocks, PHY isolation off and supplies on.
 - ath11k wants 32 MSI vectors, or 1 as fallback. Buffers must be reachable by the device.
 - S2MPU: UFS works through HSI2 today; whether PCIe traffic passes is not known.
-- S2MPG13 LDO3/LDO18 are only read by our driver so far. Check that they are on.
+- S2MPG13 LDO3 (0.85 V) and LDO18 (1.8 V) are on since the bootloader; always-on in our DTS.
 
 ## Steps
 1. W1 PHY + controller driver, pinctrl and PCIe nodes, chip power. Goal: link up, 17cb:1103 seen.
@@ -58,3 +59,31 @@ the board data must come from the phone. When to use the "g" files is open too.
 3. W3 connect, throughput, 15 min soak.
 4. W4 Bluetooth over UART.
 5. W5 power saving: L1 substates, host wake, link off when unused.
+
+## W1 (2026-12-29): PCIe link, done
+- `drivers/phy/samsung/phy-gs201-pcie.c`, `google,gs201-pcie-phy`: supplies, PMU isolation,
+  clocks, PMA/PCS setup, PLL lock. Checked on the PC against the downstream function with fake
+  registers: the same 169 writes in the same order.
+- `drivers/pci/controller/dwc/pcie-gs201.c`, `google,gs201-pcie`: DesignWare glue. One
+  interrupt for link events and MSIs. `dw_handle_msi_irq()` is exported for it.
+- DTS: pinctrl_hsi2, pcie_1_phy, pcie_1 with the Wi-Fi chip, qcom,wcn6855-pmu for WLAN_EN,
+  the 0.95 V buck as a fixed regulator. The soc node maps 0x60000000 + 16 MiB.
+- Left out on purpose: ASPM (hidden, L1.2 needs the "IA" block to restore the CDR), the link
+  retries of downstream, SysMMU, separate MSI lines, suspend.
+- Open: the sources of the 1.8/1.3/1.9 V rails of the chip (placeholder regulator in the DTS).
+- Images: boot-221-pcie.img, vkb-224-pcie.img, modules in build/b1/w1 and /root/wifi. All are loaded
+  by hand, so a normal boot does not touch PCIe.
+- Load order: pwrseq-qcom-wcn, pci-pwrctrl-pwrseq, phy-gs201-pcie, pcie-gs201.
+
+### Results
+- Link up at 5.0 GT/s x1 at every load: 10 of 10 with the NFS root, 30 of 30 with the root on
+  UFS (`dev/tools/pcie-reload.sh`), UFS reads fine in between, 200 MB written and verified.
+- Root port 144d:a5a5, chip 17cb:1103, BAR 0 = 2 MiB at 0x60000000. PLL and offset calibration
+  without warnings.
+- First version hung the CPU (APC Watchdog, twice): it wrote to the ELBI registers while the
+  PHY was still isolated (PMU 0x3ec4 = 0). ELBI and DBI answer only after phy_power_on().
+  Found with a printk before every step and a loop that writes dmesg to NFS.
+- Harmless: "of_irq_parse_pci: failed" for the root port, there is no INTx map in the DTS.
+- Not taken over from downstream: clearing bit 28 of CMU_HSI2 0x800 (automatic gating of
+  OSCCLK). Keep it in mind if the link gets unstable or for L1.2.
+- #221 is needed for the modules (exports dw_handle_msi_irq); boot_b still has #220.
