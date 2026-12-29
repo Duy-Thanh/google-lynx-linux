@@ -1,0 +1,47 @@
+# Root filesystem on UFS
+
+Survey of 2026-12-29, read only.
+
+## Layout
+
+| partition | size | use |
+|---|---|---|
+| `super` (sda30) | 8136 MiB | Android's logical partitions |
+| `userdata` (sda31) | 110 GiB | Android's data, encrypted |
+| `modem_b` | 200 MiB | the largest other partition of slot b |
+
+`super` holds three metadata slots. Slot 0 is the one of Android in slot a: its
+partitions take 1 to 4708 MiB, there is no snapshot (`-cow`) partition in any slot.
+The rest, 4709 to 8136 MiB (about 3.4 GiB), belongs to nobody in that table. The
+tables of the other two slots are left over from earlier systems, slot b cannot boot
+Android.
+
+## Choices
+
+| | space | Android | drawback |
+|---|---|---|---|
+| A. free end of `super`, mapped with dm-linear | 3.4 GiB | untouched | an Android OTA or a flashed ROM may write over it |
+| B. shrink `userdata`, new GPT partition | tens of GiB | wiped once | changes the GPT |
+| C. partitions of slot b | 200 MiB | untouched | too small |
+
+A file inside `userdata` is not possible: its encryption keys are held by Android.
+
+## Booting without a PC
+
+Separate from the rootfs: slot b must start our kernel from `boot_b`. The bootloader
+counts failed boots of a slot and goes back to slot a when they run out. Pixels keep
+that state in `devinfo`, which we do not write; to be looked at.
+
+## Steps (choice A)
+
+- R1 done (#214): device mapper built in, `dev/tools/dmlin.c` maps the area read
+  only: `dmlin lynxroot /dev/sda30 9644032 7018496 ro` (sectors 9644032 = 4709 MiB
+  to the end). Writes to it fail, an area past the end of `super` is refused. Its
+  old content is saved on the PC (3.4 GiB, SHA-256 checked on both sides).
+- R2 done (#214): first writes to UFS, only through the mapping. `dev/tools/blkpat.c`
+  wrote 1 MiB, 256 MiB, then all 3427 MiB (4 s) and read them back without a wrong
+  word, also after a reboot. The SHA-256 of everything around it did not change at
+  any step: GPT up to the end of Android's part of `super`, the first 4 GiB of
+  `userdata`, the end of the disk, and the bootloader LUNs sdb, sdc, sdd.
+- R3 ext4, copy the rootfs, boot from it, NFS stays as fallback
+- R4 kernel in `boot_b`
