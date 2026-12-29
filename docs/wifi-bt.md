@@ -87,3 +87,27 @@ the board data must come from the phone. When to use the "g" files is open too.
 - Not taken over from downstream: clearing bit 28 of CMU_HSI2 0x800 (automatic gating of
   OSCCLK). Keep it in mind if the link gets unstable or for L1.2.
 - #221 is needed for the modules (exports dw_handle_msi_irq); boot_b still has #220.
+
+## W2 (2026-12-29): ath11k loaded, boot ROM of the chip refuses the firmware, OPEN
+
+- Kernel #221, modules in build/b1/w2 and /root/wifi/w2. Needs
+  `echo -n /newroot/lib/firmware > /sys/module/firmware_class/parameters/path` first.
+- Works: ath11k_pci probes (wcn6855 hw2.1), 32 MSI vectors, BAR, DMA from RAM.
+- Fails: "MHI did not load image over BHI", -110 after 20 s. BHI_STATUS stays 0.
+- The boot ROM stops at 0xef0a0002 (TCSR_PBL_LOGGING 0x01b000f8), log at 0x01403da0:
+  pbl_auth.c line 178. A junk image stops elsewhere (0xef128100), so the chip reads the RAM.
+- Reason: WLAN_SECURE_BOOTN (0x01e22b24) reads 0x11111111, already right after WLAN_EN, and the
+  ROM then wants a signature. Neither linux-firmware nor the Android amss20.bin is signed. The
+  raw OEM fuse row and the key hash are 0. On Android others read 0x0 there.
+- Same stall on another Pixel 7a: github.com/derekross/omamobile/issues/36 and
+  omarchy-mobile PR 88. There Wi-Fi worked on 2026-12-12 with AoC started (Trusty, GSA, AoC)
+  before WLAN_EN. No control test and no reason given.
+- Idea, not verified: the AoC firmware has a UART to the Wi-Fi chip (UART_MAP_WIFI). Without
+  AoC nobody drives that pin when the chip samples its straps.
+- Ruled out here: S2MPU, SysMMU, HSI2 clocks, flow control credits, bus master, cold power
+  cycle, global reset, BT_EN, 0 to 500 ms between the 0.95 V buck and WLAN_EN, firmware version.
+- The secure boot check is not to be bypassed or written to; the goal is the power-up state of
+  Android.
+- Tools: dev/tools/chipdump.c (chip memory through the BAR 0 window), dev/tools/gpio.c. Never
+  commit dumps: they hold the boot ROM and the serial number.
+- Board data for later: bdwlang.elf if chip_id & 0x10, else bdwlan.elf, installed as board.bin.
