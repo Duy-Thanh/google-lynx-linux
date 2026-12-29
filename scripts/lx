@@ -76,7 +76,7 @@ wait_net() {	# wait_net SECS
 cmd_build() {
 	export PATH="$HOME/.local/bin:$PATH"
 	cd "$REPO" || die "no repo"
-	EARLYCON="" HDR=4 EXTRA_CMDLINE="lynx_tty0 ${LX_CMDLINE:-}" KSRC="$KSRC" OUT="$OUT" \
+	EARLYCON="" HDR=4 EXTRA_CMDLINE="lynx_tty0 lynx.ufsroot=9644032,7018496 ${LX_CMDLINE:-}" KSRC="$KSRC" OUT="$OUT" \
 	DTB="$OUT/arch/arm64/boot/dts/exynos/google/gs201-lynx-dev.dtb" \
 		scripts/build-kernel.sh > ~/build.log 2>&1
 	local rc=$?
@@ -89,7 +89,7 @@ cmd_build() {
 to_fastboot() {
 	local i
 	if [ -e "$TTY" ]; then
-		phone_sh "/lynx/rebootto bootloader" 2 >/dev/null
+		phone_sh "sync; echo u > /proc/sysrq-trigger; sleep 1; /lynx/rebootto bootloader" 3 >/dev/null
 	elif adb devices | grep -q "device$"; then
 		adb reboot bootloader
 	fi

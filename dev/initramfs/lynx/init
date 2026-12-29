@@ -27,6 +27,32 @@ dump "platform devices BOUND" "for d in /sys/bus/platform/devices/*; do [ -e \$d
 dump "deferred probe" "cat /sys/kernel/debug/devices_deferred"
 dump "udc" "ls /sys/class/udc"
 
+# --- root filesystem on UFS: lynx.ufsroot=START,LEN (sectors inside super) ---
+# The free end of super, see docs/rootfs.md. Without it (or if anything about the
+# layout looks different) the NFS root is used as before.
+UFSROOT=
+A=$(sed -n 's/.*lynx\.ufsroot=\([0-9]*,[0-9]*\).*/\1/p' /proc/cmdline)
+if [ -n "$A" ]; then
+	i=0; SUPER=
+	while [ $i -lt 10 ]; do
+		SUPER=$(grep -lx PARTNAME=super /sys/class/block/*/uevent 2>/dev/null | head -n 1)
+		[ -n "$SUPER" ] && break
+		sleep 1; i=$((i + 1))
+	done
+	SUPER=/dev/$(basename "$(dirname "${SUPER:-/none/none}")")
+	mkdir -p /newroot
+	if /lynx/dmlin lynxroot "$SUPER" "${A%,*}" "${A#*,}" >/dev/kmsg 2>&1 &&
+	   mount -t ext4 -o noatime /dev/mapper/lynxroot /newroot; then
+		if [ -e /newroot/etc/lynx-ufs ]; then
+			UFSROOT=1
+			log "root on UFS: $(cat /newroot/etc/lynx-ufs)"
+		else
+			umount /newroot
+		fi
+	fi
+	[ -n "$UFSROOT" ] || log "no root on UFS, falling back to NFS"
+fi
+
 # --- USB ACM gadget via configfs ---
 mkdir -p /sys/kernel/config
 mount -t configfs configfs /sys/kernel/config 2>/dev/null
@@ -67,15 +93,16 @@ fi
 
 # A panic would be followed by normal boots of slot b, which hang at the logo.
 giveup() {
-	sync; sleep 1
+	sync; echo u > /proc/sysrq-trigger; sleep 1
 	/lynx/rebootto bootloader
 	sleep 10
 	echo c > /proc/sysrq-trigger
 }
 
-# wait for the host (up to ~90 s)
+# wait for the host (up to ~90 s, not as long when there is a root without it)
 i=0
-while [ $i -lt 90 ]; do
+W=90; [ -n "$UFSROOT" ] && W=20
+while [ $i -lt $W ]; do
 	st=$(cat /sys/class/udc/$UDC/state 2>/dev/null)
 	[ "$st" = configured ] && break
 	# DEV: intermittent no-enumeration (suspected TCPC probe deferred until the
@@ -96,7 +123,7 @@ while [ $i -lt 90 ]; do
 done
 log "udc state after ${i}s: ${st:-none}"
 
-if [ "$st" = configured ]; then
+if [ "$st" = configured ] || [ -n "$UFSROOT" ]; then
 
 	# live kernel log on ttyGS1 (host: cat /dev/ttyACM1)
 	( while true; do cat /dev/kmsg > /dev/ttyGS1 2>/dev/null; sleep 1; done ) &
@@ -110,28 +137,40 @@ if [ "$st" = configured ]; then
 			ifconfig usb0 10.15.19.2 netmask 255.255.255.0 up 2>/dev/null
 		sleep 2
 	  done ) &
-	# optional NFS root over NCM: lynx.nfsroot=HOST:/path on the kernel command line.
 	# DEV: chroot (not switch_root), so the initramfs tools (rd32, watchdog kicker,
-	# link monitor) keep running; shells then start inside the NFS root.
+	# link monitor) keep running; shells then start inside the root.
 	SHELLCMD="sh -i"
 	NFSROOT=$(sed -n 's/.*lynx\.nfsroot=\([^ ]*\).*/\1/p' /proc/cmdline)
-	if [ -n "$NFSROOT" ]; then
-		mkdir -p /newroot
+	enter_root() {
+		# /lynx too: rd32, i2crd and the initramfs busybox stay usable in the root
+		for m in proc sys dev dev/pts lynx; do mkdir -p /newroot/$m; mount --bind /$m /newroot/$m; done
+		SHELLCMD="chroot /newroot /bin/sh -l"
+		# basic setup the chroot does not get from an init system: hostname,
+		# default route + DNS via the host (NAT)
+		[ -s /newroot/etc/hostname ] && hostname "$(cat /newroot/etc/hostname)"
+		[ -n "$NFSROOT" ] && route add default gw ${NFSROOT%%:*} 2>/dev/null
+		grep -q nameserver /newroot/etc/resolv.conf 2>/dev/null || \
+			echo "nameserver 1.1.1.1" > /newroot/etc/resolv.conf
+	}
+	nfs_mount() {	# nfs_mount DIR TRIES
 		i=0
-		while [ $i -lt 30 ]; do
-			mount -t nfs -o vers=3,nolock,proto=tcp,addr=${NFSROOT%%:*} "$NFSROOT" /newroot 2>/dev/null && break
+		while [ $i -lt $2 ]; do
+			mount -t nfs -o vers=3,nolock,proto=tcp,addr=${NFSROOT%%:*} "$NFSROOT" $1 2>/dev/null && return 0
 			sleep 2; i=$((i + 1))
 		done
-		if mountpoint -q /newroot; then
-			# /lynx too: rd32, i2crd and the initramfs busybox stay usable in the NFS root
-			for m in proc sys dev dev/pts lynx; do mkdir -p /newroot/$m; mount --bind /$m /newroot/$m; done
-			SHELLCMD="chroot /newroot /bin/sh -l"
-			# basic setup the chroot does not get from an init system:
-			# hostname, default route + DNS via the host (NAT), and the time.
-			[ -s /newroot/etc/hostname ] && hostname "$(cat /newroot/etc/hostname)"
-			route add default gw ${NFSROOT%%:*} 2>/dev/null
-			grep -q nameserver /newroot/etc/resolv.conf 2>/dev/null || \
-				echo "nameserver 1.1.1.1" > /newroot/etc/resolv.conf
+		return 1
+	}
+	if [ -n "$UFSROOT" ]; then
+		enter_root
+		# the export is only a data exchange with the host then
+		[ -n "$NFSROOT" ] && ( mkdir -p /newroot/mnt/pc
+			nfs_mount /newroot/mnt/pc 100000 &&
+			mount --bind /newroot/mnt/pc/var/tmp /newroot/var/tmp &&
+			log "nfs $NFSROOT mounted on /mnt/pc" ) &
+	elif [ -n "$NFSROOT" ]; then
+		mkdir -p /newroot
+		if nfs_mount /newroot 30; then
+			enter_root
 			# The kernel sets the clock from the S2MPG12 RTC (RTC_HCTOSYS). If
 			# that failed the clock is still at 1970 and TLS rejects every
 			# certificate: fall back to the NFS server's time (a file created on
@@ -142,12 +181,12 @@ if [ "$st" = configured ]; then
 					date -s "@$(stat -c %Y /newroot/.lynx-time)" >/dev/null && \
 					rm -f /newroot/.lynx-time
 			fi
-			log "nfsroot setup: host $(hostname), time $(date -u '+%F %T') UTC"
 			log "nfsroot $NFSROOT mounted after $((i * 2))s, shells run in it"
 		else
 			log "nfsroot $NFSROOT: mount failed, staying in the initramfs"
 		fi
 	fi
+	log "root setup: host $(hostname), time $(date -u '+%F %T') UTC"
 
 	# shell over TCP (busybox here has no telnetd): host runs `nc 10.15.19.2 23`
 	rm -f /tmp/shfifo; mkdir -p /tmp; mkfifo /tmp/shfifo
@@ -175,7 +214,7 @@ if [ "$st" = configured ]; then
 		if [ "$s" = configured ] && [ $lnk != 3 ]; then down=0; else down=$((down + 1)); fi
 		[ $down = 5 ] && log "udc: link down 5s (state=$s USBLNKST=$lnk DSTS=$d)"
 		# (with the TCPC + PHY orientation switch an unplug now shows as "not attached")
-		if [ $down -ge 600 ]; then
+		if [ $down -ge 600 ] && [ -z "$UFSROOT" ]; then
 			dump "link down 600s: DWC3 GCTL GUSB2PHYCFG DCTL DSTS GSTS" "/lynx/rd32 0x1121c110 0x1121c200 0x1121c704 0x1121c70c 0x1121c118"
 			dump "link down 600s: PHY +04 +20 +50 +54 +58" "/lynx/rd32 0x11200004 0x11200020 0x11200050 0x11200054 0x11200058"
 			log "USB link lost, rebooting to fastboot (this log stays in ramoops)"

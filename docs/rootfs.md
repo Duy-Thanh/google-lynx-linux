@@ -43,5 +43,14 @@ that state in `devinfo`, which we do not write; to be looked at.
   word, also after a reboot. The SHA-256 of everything around it did not change at
   any step: GPT up to the end of Android's part of `super`, the first 4 GiB of
   `userdata`, the end of the disk, and the bootloader LUNs sdb, sdc, sdd.
-- R3 ext4, copy the rootfs, boot from it, NFS stays as fallback
+- R3 done (#215): ext4 `lynxroot`, a copy of the Alpine rootfs. `/lynx/init` maps
+  the area given by `lynx.ufsroot=START,LEN` (boot image command line, set by
+  `lx build`) and mounts it about 1 s after the kernel starts. If that fails, or if
+  `/etc/lynx-ufs` is missing there, it uses the NFS root as before. With the root
+  on UFS the export is mounted on `/mnt/pc`, its `var/tmp` also on `/var/tmp`, and
+  the phone no longer gives up without a USB host.
+  Tested: 4 reboots with 200 files each checked by MD5, a reset with the file
+  system mounted (journal recovered, no file lost), the NFS fallback, e2fsck clean.
+  Checksums of everything around the area unchanged after mkfs and its discard.
+  `lx boot` now remounts read-only before it reboots.
 - R4 kernel in `boot_b`
