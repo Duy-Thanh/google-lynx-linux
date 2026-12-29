@@ -170,4 +170,7 @@ has the same masked-trigger problem.
    just the same (4.1 s). So it is not the SysMMU but the memory bandwidth or
    the bus priority (the memory clock and QoS are not managed yet). No drops
    with 4 such processes, 8 busy CPUs or UFS reads.
+   Soak of 15 minutes on #213: 27 rounds of 60 Hz, 90 Hz with UFS reads, 135
+   power offs of DISP/DPU and NFS writes; no dropped frame, no kernel message,
+   40 C at most.
 
