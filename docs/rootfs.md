@@ -59,4 +59,9 @@ after 3 normal boots.
   system mounted (journal recovered, no file lost), the NFS fallback, e2fsck clean.
   Checksums of everything around the area unchanged after mkfs and its discard.
   `lx boot` now remounts read-only before it reboots.
-- R4 kernel in `boot_b`
+- R4a done: the #215 image is in `boot_b`, slot b starts it on a normal boot, with
+  the root on UFS. Each boot uses one try,
+  `fastboot set_active b` gives 3 again. Switching to Android and back works, the
+  root is intact afterwards. Without a cable it boots and keeps running; USB and the
+  export come up when the cable is plugged in later.
+  Open: how to keep slot b once the tries are used up.
