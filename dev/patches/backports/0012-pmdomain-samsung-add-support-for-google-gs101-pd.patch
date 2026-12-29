@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Andr=C3=A9=20Draszik?= <andre.draszik@linaro.org>
+Date: Sat, 26 Dec 2026 08:29:02 +0000
+Subject: [PATCH] pmdomain: samsung: add support for google,gs101-pd
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Now that parent-PMU regmap lookup, driver removal, DTZPC SMC
+save/restore, and optional domain-supply regulator control are in
+place, wire up Google GS101 power domains.
+
+On GS101, power domain local power configuration and status use a
+single bit (BIT(0)), registers are accessed via the parent PMU's
+regmap, and DTZPC SMC calls use offset 0x0204 from the access
+controller base address.
+
+Add gs101_cfg and the google,gs101-pd match table entry.
+
+Signed-off-by: André Draszik <andre.draszik@linaro.org>
+---
+ drivers/pmdomain/samsung/exynos-pm-domains.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/pmdomain/samsung/exynos-pm-domains.c b/drivers/pmdomain/samsung/exynos-pm-domains.c
+index 6e42ca8f5..ff9976aee 100644
+--- a/drivers/pmdomain/samsung/exynos-pm-domains.c
++++ b/drivers/pmdomain/samsung/exynos-pm-domains.c
+@@ -10,6 +10,7 @@
+ // based power domain support is included.
+ 
+ #include <linux/arm-smccc.h>
++#include <linux/bits.h>
+ #include <linux/container_of.h>
+ #include <linux/delay.h>
+ #include <linux/err.h>
+@@ -265,8 +266,17 @@ static const struct exynos_pm_domain_config exynos5433_cfg = {
+ 	.local_pwr_cfg		= 0xf,
+ };
+ 
++static const struct exynos_pm_domain_config gs101_cfg = {
++	.local_pwr_cfg		= BIT(0),
++	.smc_offset		= 0x0204,
++	.use_parent_regmap	= true,
++};
++
+ static const struct of_device_id exynos_pm_domain_of_match[] = {
+ 	{
++		.compatible = "google,gs101-pd",
++		.data = &gs101_cfg,
++	}, {
+ 		.compatible = "samsung,exynos4210-pd",
+ 		.data = &exynos4210_cfg,
+ 	}, {
+-- 
+2.56.1
+

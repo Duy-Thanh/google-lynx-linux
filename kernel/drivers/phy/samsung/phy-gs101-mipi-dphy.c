@@ -18,6 +18,7 @@
 #include <linux/phy/phy.h>
 #include <linux/phy/phy-mipi-dphy.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/regmap.h>
 #include <linux/units.h>
 
@@ -344,6 +345,7 @@ static int gs101_dphy_probe(struct platform_device *pdev)
 	struct phy_provider *provider;
 	struct gs101_dphy *dphy;
 	struct phy *phy;
+	int ret;
 
 	dphy = devm_kzalloc(dev, sizeof(*dphy), GFP_KERNEL);
 	if (!dphy)
@@ -368,6 +370,10 @@ static int gs101_dphy_probe(struct platform_device *pdev)
 	if (IS_ERR(dphy->sysreg))
 		return dev_err_probe(dev, PTR_ERR(dphy->sysreg),
 				     "failed to get the system registers\n");
+
+	ret = devm_pm_runtime_enable(dev);
+	if (ret)
+		return ret;
 
 	phy = devm_phy_create(dev, NULL, &gs101_dphy_ops);
 	if (IS_ERR(phy))

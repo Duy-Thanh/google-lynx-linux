@@ -6,12 +6,12 @@
  * sends it to a DSIM.
  *
  * The bootloader leaves DECON0 running with its splash screen on a command mode
- * panel. This driver takes over the interrupts, the trigger, the update of the
- * shadow registers and, through the DPP, the buffer. The window, DSC, DSIM and
- * panel configuration stay as the bootloader set them, so there is a single
- * mode, and turning the CRTC off only stops sending new frames.
+ * panel. The driver needs that to find the size of the screen, and sets the
+ * blocks up on its own whenever the CRTC is enabled. It uses a single window that
+ * covers the screen, both DSC encoders and DSIM0.
  */
 
+#include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/component.h>
 #include <linux/interrupt.h>
@@ -22,7 +22,11 @@
 #include <linux/of.h>
 #include <linux/of_graph.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
+#include <linux/unaligned.h>
 
+#include <drm/display/drm_dsc.h>
+#include <drm/display/drm_dsc_helper.h>
 #include <drm/drm_atomic_state_helper.h>
 #include <drm/drm_bridge.h>
 #include <drm/drm_bridge_connector.h>
@@ -45,12 +49,21 @@
 #include "gs101_drm_decon.h"
 
 #define GS101_DECON_MAX_DPPS	6
+#define GS101_DECON_WIN		5	/* the topmost one, used by the bootloader too */
+#define GS101_DECON_DSCS	2
+#define GS101_DECON_IRQS	3
 
 struct gs101_decon {
 	struct device *dev;
 	void __iomem *main;
+	void __iomem *win;
+	void __iomem *wincon;
+	void __iomem *sub;
 	struct clk_bulk_data *clks;
 	int num_clks;
+	int irqs[GS101_DECON_IRQS];
+	unsigned int num_irqs;
+	bool powered;	/* holds a runtime PM reference */
 	struct gs101_dpp *dpps[GS101_DECON_MAX_DPPS];
 	unsigned int num_dpps;
 
@@ -103,6 +116,73 @@ static int gs101_decon_wait_run(struct gs101_decon *decon, u32 run, u32 timeout_
 					 10, timeout_us);
 }
 
+/* Each encoder compresses one slice, i.e. one half of the picture. */
+static void gs101_decon_setup_dsc(struct gs101_decon *decon,
+				  const struct drm_dsc_config *dsc)
+{
+	struct drm_dsc_picture_parameter_set pps;
+	struct drm_dsc_config enc = *dsc;
+	const __be32 *words = (const __be32 *)&pps;
+	u32 remainder = dsc->slice_width % 3 ?: 3;
+	int i, n;
+
+	enc.pic_width = dsc->pic_width / GS101_DECON_DSCS;
+	drm_dsc_pps_payload_pack(&pps, &enc);
+
+	for (n = 0; n < GS101_DECON_DSCS; n++) {
+		writel(DSC_CLOCK_GATING, decon->sub + DSC_CONTROL_0(n));
+		writel(DSC_BYTE_SWAP | FIELD_PREP(DSC_FLATNESS_DET_TH, 2) |
+		       DSC_SLICE_MODE_CH, decon->sub + DSC_CONTROL_1(n));
+		writel(FIELD_PREP(DSC_REMAINDER, remainder) |
+		       FIELD_PREP(DSC_GRPCNTLINE, DIV_ROUND_UP(dsc->slice_width, 3)),
+		       decon->sub + DSC_CONTROL_3(n));
+		for (i = 0; i < DSC_NUM_PPS_REGS; i++)
+			writel(get_unaligned_be32(&words[i]), decon->sub + DSC_PPS(n, i));
+	}
+}
+
+/* One window over the whole screen, two DSC encoders, DSIM0 */
+static void gs101_decon_setup(struct gs101_decon *decon,
+			      const struct drm_display_mode *mode,
+			      const struct drm_dsc_config *dsc)
+{
+	/* the output FIFO counts 24 bit pixels, always an even number of them */
+	u32 of_width = round_up(DIV_ROUND_UP(dsc->slice_chunk_size, 3), 2);
+	u32 val;
+
+	val = readl(decon->main + DECON_GLOBAL_CON);
+	writel(val | GLOBAL_CON_CMD_MODE, decon->main + DECON_GLOBAL_CON);
+
+	writel(SRAM_EN_0_TO_3, decon->main + DECON_SRAM_EN_OF_PRI_0);
+	writel(0, decon->main + DECON_SRAM_EN_OF_PRI_1);
+	writel(SRAM_EN_0_TO_3, decon->main + DECON_SRAM_EN_OF_SEC_0);
+	writel(DECON_SIZE(mode->hdisplay, mode->vdisplay),
+	       decon->main + DECON_BLD_BG_IMG_SIZE);
+
+	writel(DSIMIF_SEL_DSIM0, decon->sub + DSIMIF_SEL(0));
+	writel(DSIMIF_SEL_NONE, decon->sub + DSIMIF_SEL(1));
+	val = readl(decon->main + DECON_DATA_PATH_CON_0) & ~DATA_PATH_COMP_OUTIF;
+	writel(val | DATA_PATH_DSCC | DATA_PATH_DSC1 | DATA_PATH_DSC0 | DATA_PATH_DSI0,
+	       decon->main + DECON_DATA_PATH_CON_0);
+
+	gs101_decon_setup_dsc(decon, dsc);
+	writel(DECON_SIZE(of_width, mode->vdisplay), decon->main + DECON_OF_SIZE_0);
+	writel(of_width, decon->main + DECON_OF_SIZE_1);
+	writel(DECON_SIZE(of_width, dsc->slice_height), decon->main + DECON_OF_SIZE_2);
+	writel(OF_TH_1H, decon->main + DECON_OF_TH_TYPE);
+
+	writel(WIN_FUNC_COPY | WIN_ALPHA_MULT_AF,
+	       decon->win + WIN_FUNC_CON_0(GS101_DECON_WIN));
+	writel(0, decon->win + WIN_START_POSITION(GS101_DECON_WIN));
+	writel(DECON_SIZE(mode->hdisplay - 1, mode->vdisplay - 1),
+	       decon->win + WIN_END_POSITION(GS101_DECON_WIN));
+	writel(0, decon->win + WIN_START_TIME_CON(GS101_DECON_WIN));
+	writel(FIELD_PREP(WINCON_CHANNEL, 0) | WINCON_EN,
+	       decon->wincon + WINCON(GS101_DECON_WIN));
+
+	gs101_dpp_setup(decon->dpps[0], mode->hdisplay, mode->vdisplay);
+}
+
 /*
  * The DECON fetches the next frame ahead of its trigger. It has to be stopped as
  * long as the DSI link is down, or both wait for each other afterwards.
@@ -130,6 +210,24 @@ static void gs101_decon_start(struct gs101_decon *decon)
 static void gs101_decon_atomic_enable(struct exynos_drm_crtc *crtc)
 {
 	struct gs101_decon *decon = crtc->ctx;
+	const struct drm_dsc_config *dsc = NULL;
+	int ret;
+
+	/* the first time it is on since the bootloader */
+	if (!decon->powered) {
+		ret = pm_runtime_resume_and_get(decon->dev);
+		if (ret) {
+			dev_err(decon->dev, "failed to resume: %d\n", ret);
+			return;
+		}
+		decon->powered = true;
+	}
+
+	if (decon->bridge)
+		dsc = gs101_dsim_get_dsc(decon->bridge);
+	/* without a panel driver the setup of the bootloader stays */
+	if (dsc)
+		gs101_decon_setup(decon, &crtc->base.state->adjusted_mode, dsc);
 
 	/* the buffer of the last frame may be gone */
 	gs101_decon_update_plane(crtc, &decon->plane);
@@ -140,6 +238,9 @@ static void gs101_decon_atomic_disable(struct exynos_drm_crtc *crtc)
 {
 	struct gs101_decon *decon = crtc->ctx;
 	u32 val, con;
+
+	if (!decon->powered)
+		return;
 
 	/* stop at the end of the next frame, the panel still sends TE */
 	con = readl(decon->main + DECON_GLOBAL_CON);
@@ -156,6 +257,9 @@ static void gs101_decon_atomic_disable(struct exynos_drm_crtc *crtc)
 	}
 
 	gs101_decon_set_trigger(decon, false);
+
+	decon->powered = false;
+	pm_runtime_put(decon->dev);
 }
 
 static int gs101_decon_atomic_check(struct exynos_drm_crtc *crtc,
@@ -404,11 +508,11 @@ static int gs101_decon_bind(struct device *dev, struct device *master, void *dat
 static void gs101_decon_unbind(struct device *dev, struct device *master, void *data)
 {
 	struct gs101_decon *decon = dev_get_drvdata(dev);
+	int i;
 
-	gs101_decon_irq_disable(decon);
 	WRITE_ONCE(decon->drm, NULL);
-	synchronize_irq(platform_get_irq_byname(to_platform_device(dev), "frame-start"));
-	gs101_decon_irq_enable(decon);
+	for (i = 0; i < decon->num_irqs; i++)
+		synchronize_irq(decon->irqs[i]);
 }
 
 static const struct component_ops gs101_decon_component_ops = {
@@ -434,6 +538,8 @@ static int gs101_decon_request_irq(struct platform_device *pdev, const char *nam
 	ret = devm_request_irq(dev, irq, handler, 0, devname, decon);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to request irq %s\n", name);
+
+	decon->irqs[decon->num_irqs++] = irq;
 
 	return 0;
 }
@@ -490,48 +596,109 @@ static int gs101_decon_probe(struct platform_device *pdev)
 	if (IS_ERR(decon->main))
 		return PTR_ERR(decon->main);
 
-	ret = devm_clk_bulk_get_all_enabled(dev, &decon->clks);
+	decon->win = devm_platform_ioremap_resource_byname(pdev, "win");
+	if (IS_ERR(decon->win))
+		return PTR_ERR(decon->win);
+
+	decon->wincon = devm_platform_ioremap_resource_byname(pdev, "wincon");
+	if (IS_ERR(decon->wincon))
+		return PTR_ERR(decon->wincon);
+
+	decon->sub = devm_platform_ioremap_resource_byname(pdev, "sub");
+	if (IS_ERR(decon->sub))
+		return PTR_ERR(decon->sub);
+
+	ret = devm_clk_bulk_get_all(dev, &decon->clks);
 	if (ret < 0)
-		return dev_err_probe(dev, ret, "failed to enable clocks\n");
+		return dev_err_probe(dev, ret, "failed to get clocks\n");
 	decon->num_clks = ret;
 
-	con = readl(decon->main + DECON_GLOBAL_CON);
-	if (!(con & GLOBAL_CON_DECON_EN_F) || !(con & GLOBAL_CON_CMD_MODE))
-		return dev_err_probe(dev, -ENODEV,
-				     "not set up by the bootloader (%#x)\n", con);
+	platform_set_drvdata(pdev, decon);
 
-	gs101_decon_irq_disable(decon);
+	ret = devm_pm_runtime_enable(dev);
+	if (ret)
+		return ret;
+
+	/* it shows the splash screen: stays on until the CRTC is disabled */
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to resume\n");
+	decon->powered = true;
+
+	con = readl(decon->main + DECON_GLOBAL_CON);
+	if (!(con & GLOBAL_CON_DECON_EN_F) || !(con & GLOBAL_CON_CMD_MODE)) {
+		ret = dev_err_probe(dev, -ENODEV,
+				    "not set up by the bootloader (%#x)\n", con);
+		goto err_put;
+	}
 
 	ret = gs101_decon_request_irq(pdev, "frame-start",
 				      gs101_decon_frame_start_irq, decon);
 	if (ret)
-		return ret;
+		goto err_put;
 
 	ret = gs101_decon_request_irq(pdev, "frame-done",
 				      gs101_decon_frame_done_irq, decon);
 	if (ret)
-		return ret;
+		goto err_put;
 
 	ret = gs101_decon_request_irq(pdev, "extra", gs101_decon_extra_irq, decon);
 	if (ret)
-		return ret;
-
-	platform_set_drvdata(pdev, decon);
-
-	gs101_decon_irq_enable(decon);
+		goto err_put;
 
 	ret = component_add(dev, &gs101_decon_component_ops);
 	if (ret)
-		gs101_decon_irq_disable(decon);
+		goto err_put;
 
+	return 0;
+
+err_put:
+	pm_runtime_put_sync(dev);
 	return ret;
 }
 
 static void gs101_decon_remove(struct platform_device *pdev)
 {
+	struct gs101_decon *decon = platform_get_drvdata(pdev);
+
 	component_del(&pdev->dev, &gs101_decon_component_ops);
-	gs101_decon_irq_disable(platform_get_drvdata(pdev));
+	if (decon->powered)
+		pm_runtime_put_sync(&pdev->dev);
 }
+
+static int gs101_decon_runtime_suspend(struct device *dev)
+{
+	struct gs101_decon *decon = dev_get_drvdata(dev);
+	int i;
+
+	gs101_decon_irq_disable(decon);
+	for (i = 0; i < decon->num_irqs; i++)
+		synchronize_irq(decon->irqs[i]);
+	clk_bulk_disable_unprepare(decon->num_clks, decon->clks);
+
+	return 0;
+}
+
+static int gs101_decon_runtime_resume(struct device *dev)
+{
+	struct gs101_decon *decon = dev_get_drvdata(dev);
+	int ret;
+
+	ret = clk_bulk_prepare_enable(decon->num_clks, decon->clks);
+	if (ret)
+		return ret;
+
+	/* clear what is pending from before */
+	gs101_decon_irq_disable(decon);
+	gs101_decon_irq_enable(decon);
+
+	return 0;
+}
+
+static const struct dev_pm_ops gs101_decon_pm_ops = {
+	RUNTIME_PM_OPS(gs101_decon_runtime_suspend, gs101_decon_runtime_resume, NULL)
+	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+};
 
 static const struct of_device_id gs101_decon_of_match[] = {
 	{ .compatible = "google,gs201-decon" },
@@ -545,5 +712,6 @@ struct platform_driver gs101_decon_driver = {
 	.driver = {
 		.name = "gs101-decon",
 		.of_match_table = gs101_decon_of_match,
+		.pm = pm_ptr(&gs101_decon_pm_ops),
 	},
 };

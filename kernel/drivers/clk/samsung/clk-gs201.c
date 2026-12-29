@@ -9,7 +9,10 @@
  */
 
 #include <linux/clk-provider.h>
+#include <linux/mod_devicetable.h>
 #include <linux/of.h>
+#include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 
 #include <dt-bindings/clock/google,gs201.h>
 
@@ -285,7 +288,6 @@ static const unsigned long drcg_sysreg[] __initconst = {
 #define CLK_CON_GAT_GATE_CLKCMU_TPU_TPU                 0x2124
 #define CLK_CON_GAT_GATE_CLKCMU_TPU_TPUCTL              0x2128
 #define CLK_CON_GAT_GATE_CLKCMU_TPU_UART                0x212c
-
 
 static const struct samsung_pll_clock top_pll_clks[] __initconst = {
 	PLL(pll_0517x, CLK_FOUT_SHARED0_PLL, "fout_shared0_pll", "oscclk",
@@ -1150,6 +1152,29 @@ CLK_OF_DECLARE(gs201_cmu_top, "google,gs201-cmu-top",
 #define CLK_CON_GAT_GOUT_BLK_DPU_UID_SYSMMU_DPUD2_IPCLKPORT_CLK_S2               0x2080
 #define CLK_CON_GAT_GOUT_BLK_DPU_UID_SYSREG_DPU_IPCLKPORT_PCLK                   0x2084
 
+#define QCH_CON_DPUF_QCH_DPU_DMA                                                        0x3014
+#define QCH_CON_DPUF_QCH_DPU_DPP                                                        0x3018
+#define QCH_CON_DPU_CMU_DPU_QCH                                                         0x301c
+#define QCH_CON_D_TZPC_DPU_QCH                                                          0x3020
+#define QCH_CON_GPC_DPU_QCH                                                             0x3024
+#define QCH_CON_LH_AXI_SI_D0_DPU_QCH                                                    0x3028
+#define QCH_CON_LH_AXI_SI_D1_DPU_QCH                                                    0x302c
+#define QCH_CON_LH_AXI_SI_D2_DPU_QCH                                                    0x3030
+#define QCH_CON_PPMU_DPUD0_QCH                                                          0x3038
+#define QCH_CON_PPMU_DPUD1_QCH                                                          0x303c
+#define QCH_CON_PPMU_DPUD2_QCH                                                          0x3040
+#define QCH_CON_SLH_AXI_MI_P_DPU_QCH                                                    0x3044
+#define QCH_CON_SSMT_DPU0_QCH                                                           0x3048
+#define QCH_CON_SSMT_DPU1_QCH                                                           0x304c
+#define QCH_CON_SSMT_DPU2_QCH                                                           0x3050
+#define QCH_CON_SYSMMU_DPUD0_QCH_S1                                                     0x3054
+#define QCH_CON_SYSMMU_DPUD0_QCH_S2                                                     0x3058
+#define QCH_CON_SYSMMU_DPUD1_QCH_S1                                                     0x305c
+#define QCH_CON_SYSMMU_DPUD1_QCH_S2                                                     0x3060
+#define QCH_CON_SYSMMU_DPUD2_QCH_S1                                                     0x3064
+#define QCH_CON_SYSMMU_DPUD2_QCH_S2                                                     0x3068
+#define QCH_CON_SYSREG_DPU_QCH                                                          0x306c
+
 static const unsigned long dpu_clk_regs[] __initconst = {
 	PLL_CON0_MUX_CLKCMU_DPU_NOC_USER,
 	CLK_CON_DIV_DIV_CLK_DPU_NOCP,
@@ -1185,6 +1210,29 @@ static const unsigned long dpu_clk_regs[] __initconst = {
 	CLK_CON_GAT_GOUT_BLK_DPU_UID_SYSMMU_DPUD2_IPCLKPORT_CLK_S1,
 	CLK_CON_GAT_GOUT_BLK_DPU_UID_SYSMMU_DPUD2_IPCLKPORT_CLK_S2,
 	CLK_CON_GAT_GOUT_BLK_DPU_UID_SYSREG_DPU_IPCLKPORT_PCLK,
+	DPU_CMU_DPU_CONTROLLER_OPTION,
+	QCH_CON_DPUF_QCH_DPU_DMA,
+	QCH_CON_DPUF_QCH_DPU_DPP,
+	QCH_CON_DPU_CMU_DPU_QCH,
+	QCH_CON_D_TZPC_DPU_QCH,
+	QCH_CON_GPC_DPU_QCH,
+	QCH_CON_LH_AXI_SI_D0_DPU_QCH,
+	QCH_CON_LH_AXI_SI_D1_DPU_QCH,
+	QCH_CON_LH_AXI_SI_D2_DPU_QCH,
+	QCH_CON_PPMU_DPUD0_QCH,
+	QCH_CON_PPMU_DPUD1_QCH,
+	QCH_CON_PPMU_DPUD2_QCH,
+	QCH_CON_SLH_AXI_MI_P_DPU_QCH,
+	QCH_CON_SSMT_DPU0_QCH,
+	QCH_CON_SSMT_DPU1_QCH,
+	QCH_CON_SSMT_DPU2_QCH,
+	QCH_CON_SYSMMU_DPUD0_QCH_S1,
+	QCH_CON_SYSMMU_DPUD0_QCH_S2,
+	QCH_CON_SYSMMU_DPUD1_QCH_S1,
+	QCH_CON_SYSMMU_DPUD1_QCH_S2,
+	QCH_CON_SYSMMU_DPUD2_QCH_S1,
+	QCH_CON_SYSMMU_DPUD2_QCH_S2,
+	QCH_CON_SYSREG_DPU_QCH,
 };
 
 /* List of parent clocks for Muxes in CMU_DPU */
@@ -1287,14 +1335,6 @@ static const struct samsung_cmu_info dpu_cmu_info __initconst = {
 	.option_offset		= DPU_CMU_DPU_CONTROLLER_OPTION,
 };
 
-static void __init gs201_cmu_dpu_init(struct device_node *np)
-{
-	exynos_arm64_register_cmu(NULL, np, &dpu_cmu_info);
-}
-
-CLK_OF_DECLARE(gs201_cmu_dpu, "google,gs201-cmu-dpu",
-	       gs201_cmu_dpu_init);
-
 /* ---- CMU_DISP ---------------------------------------------------------- */
 
 /* Register Offset definitions for CMU_DISP (0x1c200000) */
@@ -1312,6 +1352,13 @@ CLK_OF_DECLARE(gs201_cmu_dpu, "google,gs201-cmu-dpu",
 #define CLK_CON_GAT_GOUT_BLK_DISP_UID_RSTNSYNC_CLK_DISP_OSCCLK_IPCLKPORT_CLK        0x2028
 #define CLK_CON_GAT_GOUT_BLK_DISP_UID_SYSREG_DISP_IPCLKPORT_PCLK                    0x202c
 
+#define QCH_CON_DISP_CMU_DISP_QCH                                                       0x3008
+#define QCH_CON_DPUB_QCH                                                                0x300c
+#define QCH_CON_D_TZPC_DISP_QCH                                                         0x3010
+#define QCH_CON_GPC_DISP_QCH                                                            0x3014
+#define QCH_CON_SLH_AXI_MI_P_DISP_QCH                                                   0x301c
+#define QCH_CON_SYSREG_DISP_QCH                                                         0x3020
+
 static const unsigned long disp_clk_regs[] __initconst = {
 	PLL_CON0_MUX_CLKCMU_DISP_NOC_USER,
 	CLK_CON_DIV_DIV_CLK_DISP_NOCP,
@@ -1325,6 +1372,13 @@ static const unsigned long disp_clk_regs[] __initconst = {
 	CLK_CON_GAT_GOUT_BLK_DISP_UID_RSTNSYNC_CLK_DISP_NOCP_IPCLKPORT_CLK,
 	CLK_CON_GAT_GOUT_BLK_DISP_UID_RSTNSYNC_CLK_DISP_OSCCLK_IPCLKPORT_CLK,
 	CLK_CON_GAT_GOUT_BLK_DISP_UID_SYSREG_DISP_IPCLKPORT_PCLK,
+	DISP_CMU_DISP_CONTROLLER_OPTION,
+	QCH_CON_DISP_CMU_DISP_QCH,
+	QCH_CON_DPUB_QCH,
+	QCH_CON_D_TZPC_DISP_QCH,
+	QCH_CON_GPC_DISP_QCH,
+	QCH_CON_SLH_AXI_MI_P_DISP_QCH,
+	QCH_CON_SYSREG_DISP_QCH,
 };
 
 /* List of parent clocks for Muxes in CMU_DISP */
@@ -1381,14 +1435,6 @@ static const struct samsung_cmu_info disp_cmu_info __initconst = {
 	.drcg_offset		= GS201_DRCG_EN_OFFSET,
 	.option_offset		= DISP_CMU_DISP_CONTROLLER_OPTION,
 };
-
-static void __init gs201_cmu_disp_init(struct device_node *np)
-{
-	exynos_arm64_register_cmu(NULL, np, &disp_cmu_info);
-}
-
-CLK_OF_DECLARE(gs201_cmu_disp, "google,gs201-cmu-disp",
-	       gs201_cmu_disp_init);
 
 /* ---- CMU_PERIC0 -------------------------------------------------------- */
 
@@ -1846,7 +1892,6 @@ CLK_OF_DECLARE(gs201_cmu_peric0, "google,gs201-cmu-peric0",
 #define CLK_CON_GAT_GOUT_BLK_PERIC1_UID_RSTNSYNC_CLK_PERIC1_USI9_USI_IPCLKPORT_CLK         0x2098
 #define CLK_CON_GAT_GOUT_BLK_PERIC1_UID_SYSREG_PERIC1_IPCLKPORT_PCLK                       0x209c
 
-
 static const unsigned long peric1_clk_regs[] __initconst = {
 	PLL_CON0_MUX_CLKCMU_PERIC1_I3C_USER,
 	PLL_CON0_MUX_CLKCMU_PERIC1_NOC_USER,
@@ -2142,7 +2187,6 @@ CLK_OF_DECLARE(gs201_cmu_peric1, "google,gs201-cmu-peric1",
 #define CLK_CON_GAT_GOUT_BLK_HSI0_UID_XIU_D0_HSI0_IPCLKPORT_ACLK                         0x20b0
 #define CLK_CON_GAT_GOUT_BLK_HSI0_UID_XIU_D1_HSI0_IPCLKPORT_ACLK                         0x20b4
 #define CLK_CON_GAT_GOUT_BLK_HSI0_UID_XIU_P_HSI0_IPCLKPORT_ACLK                          0x20b8
-
 
 static const struct samsung_pll_clock hsi0_pll_clks[] __initconst = {
 	PLL(pll_0518x, CLK_FOUT_USB_PLL, "fout_usb_pll", "oscclk",
@@ -2463,7 +2507,6 @@ CLK_OF_DECLARE(gs201_cmu_hsi0, "google,gs201-cmu-hsi0",
 #define CLK_CON_GAT_GOUT_BLK_HSI2_UID_UFS_EMBD_IPCLKPORT_I_FMP_CLK                                                                         0x20f0
 #define CLK_CON_GAT_GOUT_BLK_HSI2_UID_XIU_D_HSI2_IPCLKPORT_ACLK                                                                            0x20f4
 #define CLK_CON_GAT_GOUT_BLK_HSI2_UID_XIU_P_HSI2_IPCLKPORT_ACLK                                                                            0x20f8
-
 
 static const unsigned long hsi2_clk_regs[] __initconst = {
 	PLL_CON0_MUX_CLKCMU_HSI2_NOC_USER,
@@ -2813,7 +2856,6 @@ CLK_OF_DECLARE(gs201_cmu_hsi2, "google,gs201-cmu-hsi2",
 #define CLK_CON_GAT_GOUT_BLK_APM_UID_UASC_P_ALIVE_IPCLKPORT_PCLK                           0x2144
 #define CLK_CON_GAT_GOUT_BLK_APM_UID_WDT_APM_IPCLKPORT_PCLK                                0x2148
 #define CLK_CON_GAT_GOUT_BLK_APM_UID_XIU_DP_ALIVE_IPCLKPORT_ACLK                           0x214c
-
 
 static const unsigned long apm_clk_regs[] __initconst = {
 	CLK_CON_MUX_MUX_CLKCMU_APM_FUNC,
@@ -3547,3 +3589,42 @@ static void __init gs201_cmu_misc_init(struct device_node *np)
 
 CLK_OF_DECLARE(gs201_cmu_misc, "google,gs201-cmu-misc",
 	       gs201_cmu_misc_init);
+
+/* ---- platform_driver: the CMUs of blocks that can be powered off ---------- */
+
+static int __init gs201_cmu_probe(struct platform_device *pdev)
+{
+	return exynos_arm64_register_cmu_pm(pdev, true);
+}
+
+static const struct of_device_id gs201_cmu_of_match[] = {
+	{
+		.compatible = "google,gs201-cmu-disp",
+		.data = &disp_cmu_info,
+	}, {
+		.compatible = "google,gs201-cmu-dpu",
+		.data = &dpu_cmu_info,
+	}, {
+	},
+};
+
+static const struct dev_pm_ops gs201_cmu_pm_ops = {
+	RUNTIME_PM_OPS(exynos_arm64_cmu_suspend, exynos_arm64_cmu_resume, NULL)
+	LATE_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+};
+
+static struct platform_driver gs201_cmu_driver __refdata = {
+	.driver	= {
+		.name = "gs201-cmu",
+		.of_match_table = gs201_cmu_of_match,
+		.suppress_bind_attrs = true,
+		.pm = pm_ptr(&gs201_cmu_pm_ops),
+	},
+	.probe = gs201_cmu_probe,
+};
+
+static int __init gs201_cmu_init(void)
+{
+	return platform_driver_register(&gs201_cmu_driver);
+}
+core_initcall(gs201_cmu_init);

@@ -18,6 +18,19 @@
 		 * bare "earlycon" is not enough: with ACPI built in it is handled
 		 * only after all early parameters.
 		 */
-		bootargs = "earlycon=gs101,mmio32,0x10a00000 pd_ignore_unused panic=5 rdinit=/lynx/init lynx.nfsroot=10.15.19.1:/srv/lynx";
+		bootargs = "earlycon=gs101,mmio32,0x10a00000 panic=5 rdinit=/lynx/init lynx.nfsroot=10.15.19.1:/srv/lynx";
 	};
+};
+
+/*
+ * DEV: the syscon driver keeps the clock of a system register block prepared, and
+ * thereby the CMU of the block and its power domain on. The clock is gated by the
+ * hardware, so it works without the reference until syscon is fixed.
+ */
+&sysreg_dpu {
+	/delete-property/ clocks;
+};
+
+&sysreg_disp {
+	/delete-property/ clocks;
 };

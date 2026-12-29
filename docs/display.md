@@ -102,4 +102,38 @@ has the same masked-trigger problem.
    errors. Same link rate and DPU clock. Looks right on the
    phone. 5c (switch without blanking) is open: struct drm_panel_funcs has no
    callback for it, so it needs a change of the DRM core first.
-6. Power domains, SysMMU. (Touch was done first, see touch.md.)
+6. Power domains DISP and DPU (step 6c), survey done:
+   - Everything in the blocks is lost. The link, D-PHY and panel are set up by
+     Linux already, but DECON, window, DSC and DPP still run on what the
+     bootloader wrote. In the ranges the downstream driver dumps, 168 of 702
+     registers are not zero (dump: build/b1/dpu-golden-abl.txt), reset values
+     and the unused DSC2 included. That is the reference for our own setup.
+   - The three S2MPUs of the DPU (0x1c160000, 0x1c170000, 0x1c180000) block all
+     DMA after power on according to the comments of the downstream pKVM driver;
+     without a hypervisor it writes CTRL0 = 0 on every resume. Now CTRL0 reads
+     0. There is no S2MPU binding or driver in mainline 7.4.
+   - The SysMMUs are off (CTRL = 0), buffers are physically contiguous.
+   6c1 done (#207): the driver sets up DECON, window 5, both DSC encoders and
+   DPP0 on every enable. 463 of 465 compared registers match the bootloader's;
+   the other two are PPS initial_dec_delay (526 as in the downstream formula and
+   in the PPS of the panel, the bootloader has 436). With the 54 registers wiped
+   while the display was off, it comes back with the right frame rate.
+   Not written by us, to check after a real power cycle: the non-secure flags of
+   the windows and DSCs (win + 0x0, DSC + 0x8) and DSIMIF_TE_TIMEOUT_CON.
+   Steps: 6c1 full setup of DECON/DSC/DPP by the driver, domains still on;
+   6c2 S2MPU; 6c3 runtime PM of the display drivers and the CMUs; 6c4 describe
+   the domains (new DTB) and let them go off with the output.
+   6c2 done (#208): gs101-s2mpu.c clears CTRL0 on every runtime resume. The S2MPU
+   is the access controller of the DPP, so the driver core resumes it first.
+   6c3 done (#208): runtime PM in DPP, DECON, DSIM, D-PHY and in CMU_DPU/CMU_DISP.
+   With the display off the four devices are suspended; the CMUs stay active as
+   long as the syscon driver keeps the sysreg clocks prepared.
+   The CMU save lists hold every register the downstream driver saves,
+   CONTROLLER_OPTION and the QCH_CON registers included.
+   6c4 described, NOT TESTED yet (needs the new DTB): pd_disp (0x2280), pd_dpu
+   (0x2200, child of pd_disp), their D_TZPCs, three S2MPUs. DECON, DSIM and the
+   D-PHY are in DISP, the DPP is in DPU; the downstream DT puts all of the DECON
+   node in pd_dpu, here the runtime PM link from DECON to the DPP does the same.
+   DEV: gs201-lynx-dev.dts removes the clocks of sysreg_dpu/sysreg_disp. The
+   proper fix belongs in the syscon driver (no clock prepared while idle).
+7. SysMMU. (Touch was done first, see touch.md.)

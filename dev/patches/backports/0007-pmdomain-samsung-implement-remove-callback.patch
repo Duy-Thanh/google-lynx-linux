@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Andr=C3=A9=20Draszik?= <andre.draszik@linaro.org>
+Date: Sat, 26 Dec 2026 08:28:57 +0000
+Subject: [PATCH] pmdomain: samsung: implement remove callback
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Exynos power-domain devices have no platform driver remove callback.
+Existing samsung,exynos4210-pd and samsung,exynos5433-pd nodes sit
+directly under soc, so they are never removed through a parent driver.
+In preparation for Google GS101, where power-domain nodes are populated
+as children of the exynos-pmu device via devm_of_platform_populate(),
+unbinding that parent device removes its children and releases
+devm-managed struct exynos_pm_domain while its generic_pm_domain, OF
+provider, and subdomain link stay registered, causing a use-after-free.
+
+Although exynos-pd sets suppress_bind_attrs, that only blocks direct
+sysfs unbind of the power-domain device and does not prevent removal
+when a parent device is unbound.
+
+Implement a platform driver remove callback that disables runtime PM,
+removes any registered subdomain link and releases the parent node
+reference, deletes the OF genpd provider, and removes the genpd. Keep
+devm_kzalloc_obj() for struct exynos_pm_domain and log an error if
+pm_genpd_remove() fails, matching the standard pmdomain teardown
+pattern. With the default enforcing fw_devlink, consumers are unbound
+first so pm_genpd_remove() succeeds (this does not hold under
+fw_devlink=off or fw_devlink=permissive, or with unmanaged consumers,
+where parent- or devm-owned resources are still freed on unbind).
+
+Signed-off-by: André Draszik <andre.draszik@linaro.org>
+---
+ drivers/pmdomain/samsung/exynos-pm-domains.c | 41 ++++++++++++++++++--
+ 1 file changed, 38 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/pmdomain/samsung/exynos-pm-domains.c b/drivers/pmdomain/samsung/exynos-pm-domains.c
+index dabab5c9d..3005364fc 100644
+--- a/drivers/pmdomain/samsung/exynos-pm-domains.c
++++ b/drivers/pmdomain/samsung/exynos-pm-domains.c
+@@ -33,6 +33,7 @@ struct exynos_pm_domain_config {
+ struct exynos_pm_domain {
+ 	struct regmap *regmap;
+ 	struct generic_pm_domain pd;
++	struct of_phandle_args parent;
+ 	u32 local_pwr_cfg;
+ 	u32 configuration_reg;
+ 	u32 status_reg;
+@@ -223,21 +224,55 @@ static int exynos_pd_probe(struct platform_device *pdev)
+ 		child.np = np;
+ 		child.args_count = 0;
+ 
+-		if (of_genpd_add_subdomain(&parent, &child))
++		if (of_genpd_add_subdomain(&parent, &child)) {
+ 			pr_warn("%pOF failed to add subdomain: %pOF\n",
+ 				parent.np, child.np);
+-		else
++			of_node_put(parent.np);
++		} else {
+ 			pr_info("%pOF has as child subdomain: %pOF.\n",
+ 				parent.np, child.np);
+-		of_node_put(parent.np);
++			pd->parent = parent;
++		}
+ 	}
+ 
++	platform_set_drvdata(pdev, pd);
+ 	pm_runtime_enable(dev);
+ 	return 0;
+ }
+ 
++static void exynos_pd_remove(struct platform_device *pdev)
++{
++	struct exynos_pm_domain *pd = platform_get_drvdata(pdev);
++	struct device_node *np = pdev->dev.of_node;
++	struct device *dev = &pdev->dev;
++	int ret;
++
++	pm_runtime_disable(dev);
++
++	if (pd->parent.np) {
++		struct of_phandle_args child = {
++			.np = np,
++			.args_count = 0,
++		};
++
++		ret = of_genpd_remove_subdomain(&pd->parent, &child);
++		if (ret)
++			dev_warn(dev, "failed to remove subdomain %s: %d\n",
++				 pd->pd.name, ret);
++		of_node_put(pd->parent.np);
++	}
++
++	of_genpd_del_provider(np);
++
++	ret = pm_genpd_remove(&pd->pd);
++	if (ret)
++		dev_err(dev, "failed to remove power domain %s: %d\n",
++			pd->pd.name, ret);
++}
++
+ static struct platform_driver exynos_pd_driver = {
+ 	.probe	= exynos_pd_probe,
++	.remove	= exynos_pd_remove,
+ 	.driver	= {
+ 		.name		= "exynos-pd",
+ 		.of_match_table	= exynos_pm_domain_of_match,
+-- 
+2.56.1
+

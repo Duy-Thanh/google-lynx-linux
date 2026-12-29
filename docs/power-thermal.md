@@ -53,3 +53,23 @@ On a source that advertises only default USB current (Rp default), TCPM reports
 phone runs from the battery (about -390 mA idle). Sources with Rp 1.5 A / 3 A
 charge normally. Needs BC1.2 detection or the 500 mA granted at USB enumeration
 (dwc3 `vbus_draw`).
+
+## Power domains
+
+Driver: `exynos-pm-domains.c` with the google,gs101-pd series v9 from the list
+(`dev/patches/backports`). gs201 has the same registers (PMU + offset, bit 0;
+status at +4) and the same EL3 call (0x82000410, D_TZPC base + 0x204) around a
+power cycle. Offsets and D_TZPC addresses: downstream `gs201-pm-domains.dtsi`.
+
+| Domains | State |
+|---|---|
+| g2d, mfc, bo, tpu, aur, csis, pdp, dns, g3aa, ipp, itp, mcsc, gdc, tnr | described, off since #205 + DTB of 2026-12-29 (the bootloader leaves all 22 on) |
+| disp, dpu | on, not described yet: the display drivers have to restore everything first |
+| hsi0 (USB), hsi2 (UFS), g3d, embedded_g3d, aoc, eh | on, not described yet |
+
+`pd_ignore_unused` is gone from the command line. After the change display,
+touch, UFS, USB, charging and thermal work as before. The power saved is not
+measured: the battery was in its constant voltage phase.
+
+Before upstreaming: the `google,gs201-dtzpc` nodes have no `clocks`, because
+the CMUs of these blocks have no driver; the binding was relaxed for that.

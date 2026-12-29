@@ -17,6 +17,7 @@
 #include <linux/phy/phy.h>
 #include <linux/phy/phy-mipi-dphy.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/unaligned.h>
 #include <linux/units.h>
 
@@ -31,6 +32,7 @@
 #include <drm/drm_print.h>
 
 #include "exynos_drm_drv.h"
+#include "gs101_drm_decon.h"
 
 #define DSIM_SWRST			0x0004
 #define SWRST_RESET			BIT(0)
@@ -125,7 +127,7 @@ struct gs101_dsim {
 	struct phy_configure_opts_mipi_dphy phy_cfg;
 	u32 esc_div;
 	struct mutex lock;	/* one command at a time, and the state of the link */
-	bool link_on;
+	bool link_on;		/* holds a runtime PM reference */
 };
 
 static struct gs101_dsim *host_to_dsim(struct mipi_dsi_host *host)
@@ -432,6 +434,14 @@ static int gs101_dsim_fill_dsc(struct drm_dsc_config *dsc)
 	return drm_dsc_compute_rc_parameters(dsc);
 }
 
+/* The DECON has the DSC encoders; NULL as long as there is no panel */
+const struct drm_dsc_config *gs101_dsim_get_dsc(struct drm_bridge *bridge)
+{
+	struct gs101_dsim *dsim = container_of(bridge, struct gs101_dsim, bridge);
+
+	return dsim->device ? dsim->device->dsc : NULL;
+}
+
 static int gs101_dsim_host_attach(struct mipi_dsi_host *host,
 				  struct mipi_dsi_device *device)
 {
@@ -497,6 +507,7 @@ static void gs101_dsim_atomic_pre_enable(struct drm_bridge *bridge,
 	struct drm_connector *connector;
 	struct drm_crtc_state *crtc_state;
 	struct drm_crtc *crtc;
+	int ret;
 
 	guard(mutex)(&dsim->lock);
 
@@ -507,7 +518,15 @@ static void gs101_dsim_atomic_pre_enable(struct drm_bridge *bridge,
 	crtc = drm_atomic_get_new_connector_state(state, connector)->crtc;
 	crtc_state = drm_atomic_get_new_crtc_state(state, crtc);
 
+	ret = pm_runtime_resume_and_get(dsim->dev);
+	if (ret) {
+		dev_err(dsim->dev, "failed to resume: %d\n", ret);
+		return;
+	}
+
 	dsim->link_on = !gs101_dsim_link_on(dsim, &crtc_state->adjusted_mode);
+	if (!dsim->link_on)
+		pm_runtime_put(dsim->dev);
 }
 
 static void gs101_dsim_atomic_post_disable(struct drm_bridge *bridge,
@@ -523,6 +542,7 @@ static void gs101_dsim_atomic_post_disable(struct drm_bridge *bridge,
 
 	gs101_dsim_link_off(dsim);
 	dsim->link_on = false;
+	pm_runtime_put(dsim->dev);
 }
 
 static const struct drm_bridge_funcs gs101_dsim_bridge_funcs = {
@@ -555,14 +575,25 @@ static int gs101_dsim_probe(struct platform_device *pdev)
 	if (IS_ERR(dsim->regs))
 		return PTR_ERR(dsim->regs);
 
-	if (!(readl(dsim->regs + DSIM_LINK_STATUS3) & LINK_STATUS3_PLL_STABLE) &&
-	    !readl(dsim->regs + DSIM_FIFOCTRL))
-		return dev_err_probe(dev, -ENODEV, "not set up by the bootloader\n");
-	dsim->link_on = true;
-
 	dsim->phy = devm_phy_optional_get(dev, "dphy");
 	if (IS_ERR(dsim->phy))
 		return dev_err_probe(dev, PTR_ERR(dsim->phy), "failed to get the PHY\n");
+
+	ret = devm_pm_runtime_enable(dev);
+	if (ret)
+		return ret;
+
+	/* the link is up since the bootloader */
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to resume\n");
+
+	if (!(readl(dsim->regs + DSIM_LINK_STATUS3) & LINK_STATUS3_PLL_STABLE) &&
+	    !readl(dsim->regs + DSIM_FIFOCTRL)) {
+		ret = dev_err_probe(dev, -ENODEV, "not set up by the bootloader\n");
+		goto err_put;
+	}
+	dsim->link_on = true;
 
 	platform_set_drvdata(pdev, dsim);
 
@@ -572,7 +603,15 @@ static int gs101_dsim_probe(struct platform_device *pdev)
 	dsim->host.dev = dev;
 	dsim->host.ops = &gs101_dsim_host_ops;
 
-	return mipi_dsi_host_register(&dsim->host);
+	ret = mipi_dsi_host_register(&dsim->host);
+	if (ret)
+		goto err_put;
+
+	return 0;
+
+err_put:
+	pm_runtime_put_sync(dev);
+	return ret;
 }
 
 static void gs101_dsim_remove(struct platform_device *pdev)
@@ -580,7 +619,13 @@ static void gs101_dsim_remove(struct platform_device *pdev)
 	struct gs101_dsim *dsim = platform_get_drvdata(pdev);
 
 	mipi_dsi_host_unregister(&dsim->host);
+	if (dsim->link_on)
+		pm_runtime_put_sync(&pdev->dev);
 }
+
+static const struct dev_pm_ops gs101_dsim_pm_ops = {
+	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+};
 
 static const struct of_device_id gs101_dsim_of_match[] = {
 	{ .compatible = "google,gs201-dsim" },
@@ -594,5 +639,6 @@ struct platform_driver gs101_dsim_driver = {
 	.driver = {
 		.name = "gs101-dsim",
 		.of_match_table = gs101_dsim_of_match,
+		.pm = pm_ptr(&gs101_dsim_pm_ops),
 	},
 };

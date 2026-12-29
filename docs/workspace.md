@@ -4,7 +4,8 @@ Every tree the port touches lives under `~/lynx-ws`:
 
 ```
 ~/lynx-ws/
-  kernel/mainline      Linux 7.4-rc6, the tree we build; upstream-bound changes live here
+  kernel/mainline      Linux 7.4 + dev/patches/backports (branch lynx-7.4), the tree we build;
+                       upstream-bound changes live here, on top
   kernel/downstream    Google kernel checkout (whole `repo` tree) - reference only
   build/out            build output, boot-lynx.img
   tools/semcode        code search (indexer, CLI, MCP server)
@@ -94,3 +95,12 @@ cd ~/lynx-ws/kernel/downstream/private/google-modules/soc/gs && $IDX -s . -d . -
 
 CLI check: `semcode -d . --git-repo . -q "f <function>"`. DTS files are not
 indexed (C only): use `lx grep -d` for downstream DTS.
+
+## Backports
+
+`dev/patches/backports` holds series of other people that are on the list but not
+merged yet. They are commits of the `lynx-7.4` branch (`git am` on v7.4) and are
+not part of `0001-gs201-upstream.patch`:
+
+- pmdomain: samsung: add support for Google GS101, v9 (André Draszik, 2026-12-26),
+  with its bindings series. The MAINTAINERS hunks are left out.
