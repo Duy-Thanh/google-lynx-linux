@@ -44,6 +44,7 @@ log "AoC: $(head -n 1 $A/services)"
 # Bluetooth: modules in order, the rest in the background. The controller has no address of its own: it
 # stays unconfigured until it gets the one the bootloader passes in the DT.
 if load pwrseq-qcom-wcn rfkill kpp ecc ecdh_generic bluetooth btqca btbcm hci_uart; then
+	load rfcomm bnep hidp	# profiles, not in kernels before #225
 	bluetooth >/dev/null 2>&1 &
 fi
 
@@ -61,6 +62,11 @@ fi
 
 [ -f /root/wpa.conf ] || { log "no /root/wpa.conf, not connecting"; exit 0; }
 ip link set wlan0 up
+log "wlan0 up"
 wpa_supplicant -B -i wlan0 -c /root/wpa.conf >/dev/null || { log "wpa_supplicant failed"; exit 1; }
-udhcpc -i wlan0 -b -p /run/udhcpc.wlan0.pid >/dev/null 2>&1
+log "wpa_supplicant started"
+# connecting takes 8 to 17 s; without a link udhcpc gives up and then waits 20 s
+i=0; while [ "$(cat /sys/class/net/wlan0/carrier)" != 1 ] && [ $i -lt 40 ]; do sleep 1; i=$((i + 1)); done
+log "wlan0 link $(cat /sys/class/net/wlan0/carrier)"
+udhcpc -i wlan0 -b -A 3 -p /run/udhcpc.wlan0.pid >/dev/null 2>&1
 log "done"

@@ -237,3 +237,16 @@ the new AoC board id works too (no errors in the log).
 - Left (TODO.md): pairing, soak, kernel options.
 - A new rootfs needs: the two packages, linux-firmware hpbtfw21.tlv + hpnv21g.bin
   in /lib/firmware/qca, modules from dev/tools/boot-modules.sh.
+
+### Kernel #225: Bluetooth options (2026-12-30)
+
+BT_LE, BT_RFCOMM (+ TTY), BT_BNEP, UHID, INPUT_UINPUT and AF_ALG hash/skcipher on
+in configs/lynx.config; rfcomm, bnep, hidp loaded by boot.sh (not needed for BT to
+start, #224 has no rfcomm/bnep). 3 of 3 temporary boots: Wi-Fi, BT, GPU fine, scan
+42 devices, reg.sh fine. FLASHED to boot_b. Modules in /lib/lynx-modules/225.
+First normal boot of #225: Wi-Fi joined only at 21.6 s (usually ~10.6 s) and got its
+address about 20 s later, because udhcpc had started before the link was up. boot.sh now
+waits for the link and retries every 3 s. After that 3 of 3 normal boots with an address
+at ~12 s, and 6 of 6 with time marks: wpa_supplicant 6.0 s, joined 10.7 s (one scan is
+about 4.6 s), address by ~12 s, "done" always after "associated". The slow join has not come
+back in 9 boots. It would fit one missed scan and a second one; not proven.
