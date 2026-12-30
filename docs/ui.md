@@ -1,0 +1,56 @@
+# Phone UI: our own shell
+
+Status 2026-12-30: step 1a passed (square follows the finger, 90 fps with no late frame). Step 1b passed (`ui/src/shell.rs`: one Slint screen, FemtoVG into a GLES texture, Slint 1.19.1 public API; orientation, text, touch and coordinates checked by eye). `sh ui/build.sh` (needs fontconfig-dev in the sysroot). This file is the reference
+while the shell is written; change it when a decision changes.
+
+## Decisions
+- Our own shell and UX, in Rust. Phosh is only a yardstick (touch, keyboard,
+  smoothness); we do not adapt it.
+- Write our own code. cheetah-shell is reading material, not a fork.
+- Smithay (compositor) + Slint (UI). Built on the PC for aarch64-musl, never
+  compiled on the phone.
+- Runs on Alpine + OpenRC, system Mesa (docs/gpu.md).
+
+## Main reference: cheetah-shell
+https://github.com/okhsunrog/cheetah-shell, read at 7d5845e. Smithay + Slint
+for the Pixel 7 Pro on mainline (same SoC and GPU). GPL-3.0-or-later.
+Read so far: README and parts of docs/, not the code.
+
+Ideas to take (their doc numbers):
+- One process for compositor and shell UI; the compositor owns gestures and
+  never waits on IPC or a new client buffer to animate (0005).
+- Blocking service calls stay off the frame loop (0005).
+- Render only on damage, pace from page-flip completion; no timer when idle
+  (0007).
+- Decide gesture ownership at press time; hit-test what is on screen (0013).
+- Start with GLES + FemtoVG. Their Vulkan + Skia path halves shell CPU time at
+  about the same touch latency (vulkan-composition.md); Skia is likely hard to
+  build for musl. Later, maybe.
+- KMS card by /dev/dri/by-path, not by card number (0003).
+
+Not ours: NetworkManager, PipeWire/PulseAudio, systemd user units, NixOS
+packaging, 1440x3120/120 Hz assumptions. We have wpa_supplicant, no audio yet,
+1080x2400 at 60/90 Hz.
+
+They pin Slint master and patch Slint and Smithay (patches/). We start with
+released versions and look at a patch only when we hit its bug.
+
+Their kernel ("linux-cheetah 7.4") may help with haptics and fingerprint;
+not looked at.
+
+## Other projects seen
+- pShell (AGPL): draws on the CPU, own Wayland server.
+- Flick (GPL-3): targets libhybris phones; last commit 2026-01.
+- tarot (MIT/Apache): Smithay + egui for PinePhone Pro, early.
+
+## Licence
+Reading for ideas is fine; copying GPL code would make our shell GPL-3.0.
+Slint: GPL-3.0, or its royalty-free licence (phones allowed, embedded systems
+not). Our licence for the shell: not decided.
+
+## Steps
+1. Minimal compositor: DRM + libseat + libinput through Smithay, one Slint
+   screen, touch moves something. Run by hand.
+2. Wayland apps (one full-screen toplevel), home gesture.
+3. OpenRC service `lynx-ui`, not as root.
+4. Status bar, launcher, keyboard, lock screen: order to be decided.

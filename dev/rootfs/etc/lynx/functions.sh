@@ -1,5 +1,6 @@
 # DEV: helpers for the lynx-* services
-# Modules: /lib/lynx-modules/<kernel build number>/ (dev/tools/boot-modules.sh)
+# Modules: /lib/modules/<release>/ with modprobe (dev/tools/boot-modules.sh);
+# kernels before #229: /lib/lynx-modules/<build number>/ with insmod.
 M=/lib/lynx-modules/$(uname -v | sed 's/^#\([0-9]*\).*/\1/')
 AOC=/sys/bus/platform/devices/181d0000.aoc
 
@@ -8,7 +9,11 @@ log() { echo "LYNX-BOOT: $*" > /dev/kmsg; }
 load() {
 	for m in "$@"; do
 		grep -q "^$(echo $m | tr - _) " /proc/modules && continue
-		insmod $M/$m.ko || { log "insmod $m failed"; return 1; }
+		if [ -e /lib/modules/$(uname -r)/modules.dep ]; then
+			modprobe $m
+		else
+			insmod $M/$m.ko
+		fi || { log "loading $m failed"; return 1; }
 	done
 }
 

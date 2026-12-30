@@ -76,6 +76,10 @@ if [ -f "$FRAG" ]; then
 		grep -qxF "$l" "$OUT/.config" || echo "WARNING: config not applied: $l" >&2
 	done
 fi
+# The build number goes into the kernel release (7.x-lynxN-...), so every image
+# has its own /lib/modules/<release>. A file, so that later "make ... foo.ko"
+# runs see the same release.
+echo "-lynx$(($(cat "$OUT/.version" 2>/dev/null || echo 0) + 1))" > "$OUT/localversion-lynx"
 # gs201-lynx-dev.dtb goes into vendor_kernel_boot (mk-dtb-images.sh), not the kernel
 kmake dtbs
 kmake exynos/google/gs201-lynx-dev.dtb

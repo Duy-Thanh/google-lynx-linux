@@ -41,9 +41,20 @@
   because /lynx/init waits 20 s for a USB host before switch_root (TODO).
   poweroff works from #228 on (see "Poweroff"). Not tested: a hanging service.
   Kernel #226 = build/b1/boot-226-init.img. Without lynx.init=1 (#225) all is as in R1.
-- R3 Modules in /lib/modules with modprobe and eudev, so other modules load by
-  themselves. ath11k, pcie-gs201, hci_uart stay blacklisted there (they need the AoC
-  first). The kernel release string is the same for every build: add the build number.
+- R3 Modules in /lib/modules/<release> with modprobe. Build #229 (2026-12-30),
+  flashed to boot_b 10:30:
+  - scripts/build-kernel.sh puts the build number in the release
+    (7.4.0-lynxN-...), so each image has its own module directory.
+  - dev/tools/boot-modules.sh KSRC OUT DEST builds the 40 modules, strips debug
+    info (74 MB -> 6 MB) and runs depmod; copy DEST/lib/modules/<release> to
+    /lib/modules/ on the phone.
+  - functions.sh uses modprobe there; older kernels still use insmod from
+    /lib/lynx-modules/<build> (checked with #228).
+  - No eudev and no coldplug: nothing is hot-plugged, and automatic probing
+    could load Wi-Fi/BT before the AoC. The services keep their full module
+    lists for the insmod path.
+  - Passed: GPU, AoC, Wi-Fi, BT, services, reg.sh. Not tested: on-demand load
+    by the kernel itself (request_module), soak.
 
 ## Watch out
 - No getty on tty1-6: root has no password, and nothing can be typed there yet.

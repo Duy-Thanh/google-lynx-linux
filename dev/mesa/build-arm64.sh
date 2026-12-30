@@ -1,14 +1,26 @@
 #!/bin/bash
-# Mesa 26.2.7 + G710 for the phone, installed to /opt/mesa-g710
-cd ~/lynx-ws/build/mesa || exit 1
-while pgrep -x ninja >/dev/null; do sleep 2; done
-mkdir -p hosttools; cp b-native/src/panfrost/clc/panfrost_compile hosttools/ || exit 1
-export PATH=$PWD/hosttools:$PATH
-cd mesa-26.2.7
-[ -f ../b-arm64/build.ninja ] || meson setup ../b-arm64 --cross-file ../cross.ini --prefix /opt/mesa-g710 --libdir lib \
- -Dplatforms=wayland -Dglx=disabled -Dllvm=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
- -Dgallium-drivers=panfrost,softpipe -Dvulkan-drivers=panfrost -Dvideo-codecs= -Dvalgrind=disabled -Dlibunwind=disabled \
- -Dgallium-va=disabled -Dgallium-rusticl=false -Dlmsensors=disabled -Dglvnd=disabled -Degl=enabled -Dgbm=enabled \
- -Dgles1=disabled -Dgles2=enabled -Dbuildtype=release || { echo SETUP_FAIL; exit 1; }
-ninja -C ../b-arm64 -j4 && rm -rf ../inst && DESTDIR=$HOME/lynx-ws/build/mesa/inst meson install -C ../b-arm64 --strip --no-rebuild && echo T_OK
-echo T_END
+# Alpine's Mesa version + Mali-G710 row, installed over /usr on the phone.
+# Needs ~/lynx-ws/build/mesa: sysroot/ (Alpine aarch64 -dev packages, incl. X11
+# ones for GLX), cross.ini, mesa-$VER/ with 0001-*.patch applied.
+VER=${VER:-26.3.2}
+W=$HOME/lynx-ws/build/mesa
+J=${J:-$(($(nproc) / 2))}
+cd $W/mesa-$VER || exit 1
+
+# build-machine helper needed by the cross build
+[ -f ../b-native-$VER/build.ninja ] || meson setup ../b-native-$VER -Dplatforms= -Dglx=disabled -Dllvm=disabled \
+ -Dgallium-drivers=panfrost -Dvulkan-drivers= -Dtools= -Dmesa-clc=system -Dprecomp-compiler=enabled \
+ -Dinstall-precomp-compiler=true -Dbuildtype=release || { echo SETUP_NATIVE_FAIL; exit 1; }
+ninja -C ../b-native-$VER -j$J src/panfrost/clc/panfrost_compile || { echo NATIVE_FAIL; exit 1; }
+mkdir -p ../hosttools; cp ../b-native-$VER/src/panfrost/clc/panfrost_compile ../hosttools/
+export PATH=$W/hosttools:$PATH
+
+[ -f ../b-arm64-$VER/build.ninja ] || meson setup ../b-arm64-$VER --cross-file ../cross.ini \
+ --prefix /usr --libdir lib --sysconfdir /etc \
+ -Dplatforms=x11,wayland -Dglx=dri -Dopengl=true -Degl=enabled -Dgbm=enabled -Dgles1=enabled -Dgles2=enabled \
+ -Dllvm=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
+ -Dgallium-drivers=panfrost,softpipe -Dvulkan-drivers=panfrost -Dvideo-codecs= -Dgallium-va=disabled \
+ -Dgallium-rusticl=false -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dglvnd=disabled \
+ -Dshader-cache=enabled -Dzstd=enabled -Dexpat=enabled -Dxmlconfig=enabled \
+ -Dbuildtype=release -Db_ndebug=true || { echo SETUP_FAIL; exit 1; }
+ninja -C ../b-arm64-$VER -j$J && rm -rf ../inst-$VER && DESTDIR=$W/inst-$VER meson install -C ../b-arm64-$VER --strip --no-rebuild && echo T_OK

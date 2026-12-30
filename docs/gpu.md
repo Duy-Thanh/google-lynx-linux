@@ -177,3 +177,15 @@ and 75 cycles. Reset reason in the klog partition: APM Watchdog (the ACPM firmwa
 - 15 min of load and idle in turns (`gpu-pd-soak.sh`): 100/100 rounds bit-exact and really
   off afterwards, GPU max 68 C, battery max 31.3 C, 0 kernel errors.
 - 20 s idle: GPU active 0 ms. reg.sh fine. Power saving not measured.
+
+## System Mesa 26.3.2 + G710 (2026-12-30)
+Replaces /opt/mesa-g710. Alpine's Mesa version, built on the PC with
+dev/mesa/build-arm64.sh (GLX on, panfrost + softpipe + panvk) and copied over
+the files of the mesa packages in /usr/lib. Why: Alpine's libGL loaded Alpine's
+libgallium before our libEGL (26.2.7) and GTK4 segfaulted.
+The G710 line is upstream (commit 6bbef641, Mesa 27.0-devel), nothing to send.
+Checked: Phosh, three GTK apps, GTK4 gl and vulkan renderers, vulkaninfo
+(Mali-G710 MC7, panvk). Not checked: soak, Vulkan beyond that.
+Undo on the phone: `apk fix mesa mesa-egl mesa-gbm mesa-gl mesa-gles`
+(needs network), or unpack the backup tar made before the install.
+
