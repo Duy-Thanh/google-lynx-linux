@@ -30,22 +30,26 @@ use smithay::{
 slint::slint! {
     #[edition = "1.19"]
     export component Home inherits Window {
-        in property <length> finger-x;
-        in property <length> finger-y;
-        in property <bool> down;
+        callback launch();
+        in property <string> clock;
+        in property <string> battery;
         background: #0d121f;
-        Rectangle { x: 0; y: 0; width: 46px; height: 23px; background: red; }
-        Text { y: 80px; width: 100%; horizontal-alignment: center; text: "lynx-ui"; font-size: 40px; color: white; }
-        Text {
-            y: 140px; width: 100%; horizontal-alignment: center; font-size: 18px; color: #9fb0d0;
-            text: "x " + round(root.finger-x / 1px) + "  y " + round(root.finger-y / 1px);
-        }
+        // status bar: the compositor also draws this strip over apps; the middle is the camera's: a 66 px hole centred at (540, 66)
         Rectangle {
-            x: root.finger-x - self.width / 2;
-            y: root.finger-y - self.height / 2;
-            width: 76px; height: 76px; border-radius: 18px;
-            background: root.down ? #ff8c1a : #4db3ff;
+            x: 0; y: 0; width: 100%; height: 140phx; // 132 used over apps: keeps the soft edge out
+            background: #2e2e32;
+            Text { x: 24px; y: 66phx - self.height / 2; text: root.clock; font-size: 16px; font-weight: 600; color: white; }
+            Text { x: parent.width - self.width - 24px; y: 66phx - self.height / 2; text: root.battery; font-size: 16px; font-weight: 600; color: white; }
         }
+        Text { y: 80px; width: 100%; horizontal-alignment: center; text: "lynx-ui"; font-size: 40px; color: white; }
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: 300px;
+            width: 180px; height: 90px; border-radius: 22px;
+            background: touch.pressed ? #ff8c1a : #4db3ff;
+            Text { text: "Terminal"; font-size: 26px; color: #0d121f; }
+            touch := TouchArea { clicked => { root.launch(); } }
+        }
+        Text { y: parent.height - 70px; width: 100%; horizontal-alignment: center; text: "swipe up from the bottom edge: home"; font-size: 14px; color: #9fb0d0; }
     }
 }
 
@@ -90,6 +94,27 @@ unsafe impl OpenGLInterface for Gl {
     }
 }
 
+/// Local time as HH:MM, per the TZ variable.
+fn clock() -> String {
+    // SAFETY: time() takes a null pointer; localtime_r fills the zeroed struct.
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&now, &mut tm);
+        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    }
+}
+
+/// Charge of the first battery, empty if there is none.
+fn battery() -> String {
+    let Ok(supplies) = std::fs::read_dir("/sys/class/power_supply") else { return String::new() };
+    supplies
+        .flatten()
+        .filter(|d| std::fs::read_to_string(d.path().join("type")).is_ok_and(|t| t.trim() == "Battery"))
+        .find_map(|d| std::fs::read_to_string(d.path().join("capacity")).ok())
+        .map_or(String::new(), |c| format!("{}%", c.trim()))
+}
+
 struct Adapter {
     window: slint::Window,
     renderer: FemtoVGRenderer,
@@ -129,6 +154,10 @@ impl Platform for Phone {
 pub struct Shell {
     adapter: Rc<Adapter>,
     home: Home,
+    down: Cell<bool>,
+    last: Cell<LogicalPosition>,
+    /// Set when the Terminal button is tapped.
+    pub launch: Rc<Cell<bool>>,
     framebuffer: u32,
     pub texture: GlesTexture,
 }
@@ -169,24 +198,36 @@ impl Shell {
         adapter.window.set_size(WindowSize::Physical(size));
         adapter.window.dispatch_event(WindowEvent::Resized { size: size.to_logical(SCALE) });
         home.show()?;
-        let shell = Shell { adapter, home, framebuffer, texture };
-        shell.touch((size.width as f32 / 2.0, size.height as f32 / 2.0), false);
-        Ok(shell)
+        let launch = Rc::new(Cell::new(false));
+        let tapped = launch.clone();
+        home.on_launch(move || tapped.set(true));
+        Ok(Shell { adapter, home, down: Cell::new(false), last: Cell::new(Default::default()), launch, framebuffer, texture })
     }
 
     /// `at` is in physical pixels.
     pub fn touch(&self, at: (f32, f32), down: bool) {
         let position = LogicalPosition::new(at.0 / SCALE, at.1 / SCALE);
-        let was_down = self.home.get_down();
+        let was_down = self.down.replace(down);
+        self.last.set(position);
         let button = PointerEventButton::Left;
         self.adapter.window.dispatch_event(match (was_down, down) {
             (false, true) => WindowEvent::PointerPressed { position, button },
             (true, false) => WindowEvent::PointerReleased { position, button },
             _ => WindowEvent::PointerMoved { position },
         });
-        self.home.set_finger_x(position.x);
-        self.home.set_finger_y(position.y);
-        self.home.set_down(down);
+    }
+
+    pub fn release(&self) {
+        if self.down.replace(false) {
+            let position = self.last.get();
+            self.adapter.window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        }
+    }
+
+    pub fn set_status(&self) {
+        let (clock, battery) = (clock(), battery());
+        self.home.set_clock(clock.into());
+        self.home.set_battery(battery.into());
     }
 
     /// Runs timers and repaints the texture if something changed. True if it did.

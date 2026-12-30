@@ -1,74 +1,209 @@
-//! Step 1b (docs/ui.md): own the panel through libseat and show the Slint UI.
+//! Step 2 (docs/ui.md): Slint home screen, fullscreen Wayland apps, swipe up for home.
 //! Usage: lynx-ui [seconds] [refresh_hz]
-//! Prints frame statistics for every touch stroke.
 
 mod shell;
+mod wayland;
 
-use std::{error::Error, path::PathBuf, time::{Duration, Instant}};
+use std::{error::Error, path::PathBuf, process::{Child, Command}, time::{Duration, Instant}};
 
 use smithay::{
     backend::{
         allocator::{Fourcc, gbm::{GbmAllocator, GbmBufferFlags, GbmDevice}},
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, GbmBufferedSurface},
         egl::{EGLContext, EGLDisplay},
-        input::{AbsolutePositionEvent, InputEvent},
+        input::{AbsolutePositionEvent, Event, InputEvent, TouchEvent, TouchSlot},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
-        renderer::{Bind, Frame, Renderer, gles::GlesRenderer},
+        renderer::{
+            Bind, Color32F, Frame, Renderer,
+            element::{Kind, surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree}},
+            gles::GlesRenderer,
+            utils::draw_render_elements,
+        },
         session::{Session, libseat::LibSeatSession},
     },
+    desktop::{PopupKind, PopupManager, WindowSurfaceType, utils::{send_frames_surface_tree, under_from_surface_tree}},
+    input::touch::{DownEvent, MotionEvent, UpEvent},
     reexports::{
-        calloop::EventLoop,
+        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic, timer::{TimeoutAction, Timer}},
+        wayland_server::{Display, protocol::wl_surface::WlSurface},
         drm::control::{Device as _, connector},
         input::Libinput,
         rustix::fs::OFlags,
     },
-    utils::{DeviceFd, Physical, Point, Rectangle, Size, Transform},
+    utils::{DeviceFd, Logical, Physical, Point, Rectangle, SERIAL_COUNTER, Size, Transform},
+    wayland::socket::ListeningSocketSource,
 };
 
 type Surface = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
+
+/// A touch that starts this close to the bottom edge, over an app, belongs to the shell.
+const EDGE: f64 = 80.0;
+/// How far up it has to travel to go home.
+const SWIPE: f64 = 250.0;
 
 struct State {
     renderer: GlesRenderer,
     surface: Surface,
     size: Size<i32, Physical>,
     shell: shell::Shell,
-    finger: Point<i32, Physical>,
-    down: bool,
-    dirty: bool,
+    wl: wayland::Wayland,
+    socket: String,
+    children: Vec<Child>,
+    started: Instant,
+    /// The app is on screen, not the home screen.
+    foreground: bool,
+    redraw: bool,
     in_flight: bool,
-    frames: u64,
-    period: Duration,
-    queued_at: Instant,
-    stroke: Option<(Instant, u64)>,
-    late: u64,
-    worst: Duration,
+    /// The home gesture in progress: its slot and where it started (physical).
+    swipe: Option<(TouchSlot, f64)>,
     error: Option<String>,
 }
 
 impl State {
-    fn draw(&mut self) -> Result<(), Box<dyn Error>> {
-        if self.dirty {
-            self.shell.touch((self.finger.x as f32, self.finger.y as f32), self.down);
-            self.dirty = false;
+    fn show_app(&mut self, app: bool) {
+        self.foreground = app;
+        self.redraw = true;
+        let focus = if app { self.wl.app() } else { None };
+        if let Some(keyboard) = self.wl.seat.get_keyboard() {
+            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
-        if self.in_flight || !self.shell.update(&mut self.renderer)? && self.frames > 0 {
+    }
+
+    fn launch(&mut self) {
+        if !self.wl.toplevels.is_empty() {
+            return self.show_app(true);
+        }
+        self.children.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
+        if !self.children.is_empty() {
+            return; // still starting
+        }
+        let child = Command::new("dbus-run-session")
+            .args(["--", "kgx"])
+            .env("WAYLAND_DISPLAY", &self.socket)
+            .env("GDK_BACKEND", "wayland")
+            .env("LANG", "C.UTF-8")
+            .spawn();
+        match child {
+            Ok(c) => self.children.push(c),
+            Err(e) => eprintln!("kgx: {e}"),
+        }
+    }
+
+    /// The surface under a point of the app screen, and that surface's origin.
+    fn under(&self, at: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let root = self.wl.app()?;
+        // apps live below the top strip
+        let top: Point<i32, Logical> = (0, wayland::TOP).into();
+        let at = at - top.to_f64();
+        // later popups are on top
+        let mut popups: Vec<_> = PopupManager::popups_for_surface(&root).collect();
+        popups.reverse();
+        popups
+            .iter()
+            .find_map(|(p, at_parent)| {
+                under_from_surface_tree(p.wl_surface(), at, *at_parent - p.geometry().loc, WindowSurfaceType::ALL)
+            })
+            .or_else(|| under_from_surface_tree(&root, at, (0, 0), WindowSurfaceType::ALL))
+            .map(|(s, origin)| (s, (origin + top).to_f64()))
+    }
+
+    fn app_elements(&mut self) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
+        let Some(root) = self.wl.app().filter(|_| self.foreground) else { return Vec::new() };
+        let scale = f64::from(wayland::APP_SCALE);
+        let mut out = Vec::new();
+        let top: Point<i32, Logical> = (0, wayland::TOP).into();
+        for (popup, at) in PopupManager::popups_for_surface(&root) {
+            let at = (at - popup.geometry().loc + top).to_physical(wayland::APP_SCALE);
+            // front to back: each newer popup goes before the older ones
+            let mut e = render_elements_from_surface_tree(&mut self.renderer, popup.wl_surface(), at, scale, 1.0, Kind::Unspecified);
+            e.append(&mut out);
+            out = e;
+        }
+        out.extend(render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(
+            &mut self.renderer, &root, top.to_physical(wayland::APP_SCALE), scale, 1.0, Kind::Unspecified,
+        ));
+        out
+    }
+
+    fn draw(&mut self) -> Result<(), Box<dyn Error>> {
+        if self.shell.launch.replace(false) {
+            self.launch();
+        }
+        // in an app, what changes here is the status bar
+        if self.shell.update(&mut self.renderer)? {
+            self.redraw = true;
+        }
+        if self.in_flight || !self.redraw {
             return Ok(());
         }
+        // empty until the app has drawn something: keep showing home till then
+        let elements = self.app_elements();
         let (mut buffer, _age) = self.surface.next_buffer()?;
         let sync = {
             let full = Rectangle::from_size(self.size);
             let mut target = self.renderer.bind(&mut buffer)?;
             let mut frame = self.renderer.render(&mut target, self.size, Transform::Normal)?;
-            // GL draws bottom-up, the scanout buffer is top-down: flip
-            let source = Rectangle::from_size((f64::from(self.size.w), f64::from(self.size.h)).into());
-            frame.render_texture_from_to(&self.shell.texture, source, full, &[full], &[full], Transform::Flipped180, 1.0, None, &[])?;
+            if elements.is_empty() {
+                // GL draws bottom-up, the scanout buffer is top-down: flip
+                let source = Rectangle::from_size((f64::from(self.size.w), f64::from(self.size.h)).into());
+                frame.render_texture_from_to(&self.shell.texture, source, full, &[full], &[full], Transform::Flipped180, 1.0, None, &[])?;
+            } else {
+                frame.clear(Color32F::new(0.0, 0.0, 0.0, 1.0), &[full])?;
+                draw_render_elements(&mut frame, f64::from(wayland::APP_SCALE), &elements, &[full])?;
+                // status bar: the top of the Slint texture, which is upside down
+                let height = wayland::TOP * wayland::APP_SCALE;
+                let source = Rectangle::new(
+                    (0.0, f64::from(self.size.h - height)).into(),
+                    (f64::from(self.size.w), f64::from(height)).into(),
+                );
+                let bar = Rectangle::new((0, 0).into(), (self.size.w, height).into());
+                let damage = [Rectangle::from_size(bar.size)];
+                frame.render_texture_from_to(&self.shell.texture, source, bar, &damage, &[], Transform::Flipped180, 1.0, None, &[])?;
+            }
             frame.finish()?
         };
         self.surface.queue_buffer(Some(sync), None, ())?;
         self.in_flight = true;
-        self.queued_at = Instant::now();
-        self.frames += 1;
+        self.redraw = false;
+        if let Some(root) = self.wl.app().filter(|_| self.foreground) {
+            let time = self.started.elapsed();
+            let output = &self.wl.output;
+            let popups = PopupManager::popups_for_surface(&root).map(|(p, _): (PopupKind, _)| p.wl_surface().clone());
+            for surface in popups.chain([root.clone()]) {
+                send_frames_surface_tree(&surface, output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
+            }
+        }
         Ok(())
+    }
+
+    fn touch_down(&mut self, slot: TouchSlot, at: Point<f64, Physical>, time: u32) {
+        if !self.foreground {
+            return self.shell.touch((at.x as f32, at.y as f32), true);
+        }
+        if at.y > f64::from(self.size.h) - EDGE {
+            self.swipe = Some((slot, at.y));
+            return;
+        }
+        let at = at.to_logical(f64::from(wayland::APP_SCALE));
+        let focus = self.under(at);
+        // a tap outside an open menu closes it
+        if let Some(root) = self.wl.app() {
+            let popups: Vec<_> = PopupManager::popups_for_surface(&root).map(|(p, _)| p).collect();
+            let inside = focus.as_ref().is_some_and(|(s, _)| *s != root);
+            if !popups.is_empty() && !inside {
+                for popup in &popups {
+                    if let PopupKind::Xdg(p) = popup {
+                    p.send_popup_done();
+                    }
+                }
+                return;
+            }
+        }
+        if let Some(touch) = self.wl.seat.get_touch() {
+            let serial = SERIAL_COUNTER.next_serial();
+            touch.down(self, focus, &DownEvent { slot, location: at, serial, time });
+            touch.frame(self);
+        }
     }
 }
 
@@ -138,14 +273,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     handle.insert_source(drm_events, |event, _, state: &mut State| match event {
         DrmEvent::VBlank(_) => {
             state.in_flight = false;
-            // queued after the previous flip, so it should land within one period
-            let wait = state.queued_at.elapsed();
-            if state.stroke.is_some() {
-                state.worst = state.worst.max(wait);
-                if wait > state.period * 3 / 2 {
-                    state.late += 1;
-                }
-            }
             if let Err(e) = state.surface.frame_submitted() {
                 state.error = Some(e.to_string());
             }
@@ -155,61 +282,97 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut input = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
     input.udev_assign_seat(&session.seat()).map_err(|()| "cannot assign seat")?;
-    handle.insert_source(LibinputInputBackend::new(input), move |event, _, state: &mut State| {
-        let logical = (state.size.w, state.size.h).into();
-        let position = match &event {
+    handle.insert_source(LibinputInputBackend::new(input), |event, _, state: &mut State| {
+        let size: Size<i32, Logical> = (state.size.w, state.size.h).into();
+        let scale = f64::from(wayland::APP_SCALE);
+        match &event {
             InputEvent::TouchDown { event } => {
-                state.down = true;
-                state.stroke = Some((Instant::now(), state.frames));
-                state.late = 0;
-                state.worst = Duration::ZERO;
-                Some(event.position_transformed(logical))
+                let p = event.position_transformed(size);
+                state.touch_down(event.slot(), (p.x, p.y).into(), event.time_msec());
             }
-            InputEvent::TouchMotion { event } => Some(event.position_transformed(logical)),
-            InputEvent::TouchUp { .. } | InputEvent::TouchCancel { .. } => {
-                state.down = false;
-                state.dirty = true;
-                if let Some((start, first)) = state.stroke.take() {
-                    let (t, n) = (start.elapsed().as_secs_f64(), state.frames - first);
-                    println!("stroke {t:.2}s frames {n} late {} worst {:.1}ms", state.late, state.worst.as_secs_f64() * 1e3);
+            InputEvent::TouchMotion { event } => {
+                let p = event.position_transformed(size);
+                if let Some((slot, start)) = state.swipe {
+                    if slot == event.slot() && start - p.y > SWIPE {
+                        state.swipe = None;
+                        state.show_app(false);
+                    }
+                } else if !state.foreground {
+                    state.shell.touch((p.x as f32, p.y as f32), true);
+                } else if let Some(touch) = state.wl.seat.get_touch() {
+                    let location: Point<f64, Logical> = (p.x / scale, p.y / scale).into();
+                    let focus = state.under(location);
+                    touch.motion(state, focus, &MotionEvent { slot: event.slot(), location, time: event.time_msec() });
+                    touch.frame(state);
                 }
-                None
             }
-            _ => None,
-        };
-        if let Some(p) = position {
-            state.finger = (p.x as i32, p.y as i32).into();
-            state.dirty = true;
+            InputEvent::TouchUp { event } => {
+                state.swipe = None;
+                if !state.foreground {
+                    state.shell.release();
+                }
+                if let Some(touch) = state.wl.seat.get_touch() {
+                    let serial = SERIAL_COUNTER.next_serial();
+                    touch.up(state, &UpEvent { slot: event.slot(), serial, time: event.time_msec() });
+                    touch.frame(state);
+                }
+            }
+            InputEvent::TouchCancel { .. } => {
+                state.swipe = None;
+                if let Some(touch) = state.wl.seat.get_touch() {
+                    touch.cancel(state);
+                }
+            }
+            _ => {}
         }
     })?;
 
+    let display: Display<State> = Display::new()?;
+    let wl = wayland::Wayland::new(display.handle(), &renderer, size, mode.vrefresh())?;
+    handle.insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state: &mut State| {
+        // SAFETY: the display is not dropped while the source exists.
+        unsafe { display.get_mut().dispatch_clients(state)? };
+        Ok(PostAction::Continue)
+    })?;
+    let socket = ListeningSocketSource::new_auto()?;
+    let name = socket.socket_name().to_string_lossy().into_owned();
+    println!("socket {name}");
+    handle.insert_source(socket, |stream, _, state: &mut State| state.wl.accept(stream))?;
+
     let shell = shell::Shell::new(&mut renderer, size)?;
+    shell.set_status();
+    handle.insert_source(Timer::from_duration(Duration::from_secs(5)), |_, _, state: &mut State| {
+        state.shell.set_status();
+        TimeoutAction::ToDuration(Duration::from_secs(5))
+    })?;
     let mut state = State {
         shell,
         renderer,
         surface,
         size,
-        finger: (size.w / 2, size.h / 2).into(),
-        down: false,
-        dirty: true,
+        wl,
+        socket: name,
+        children: Vec::new(),
+        started: Instant::now(),
+        foreground: false,
+        redraw: true,
         in_flight: false,
-        frames: 0,
-        period: Duration::from_secs(1) / mode.vrefresh(),
-        queued_at: Instant::now(),
-        stroke: None,
-        late: 0,
-        worst: Duration::ZERO,
+        swipe: None,
         error: None,
     };
 
     let end = Instant::now() + Duration::from_secs(seconds);
     while Instant::now() < end {
         state.draw()?;
+        state.wl.display.flush_clients()?;
         events.dispatch(Some(end.saturating_duration_since(Instant::now())), &mut state)?;
+        state.wl.popups.cleanup();
         if let Some(e) = state.error.take() {
             return Err(e.into());
         }
     }
-    println!("frames {}", state.frames);
+    for child in &mut state.children {
+        let _ = child.kill();
+    }
     Ok(())
 }

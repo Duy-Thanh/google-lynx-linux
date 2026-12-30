@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-smithay = { version = "0.7.1", default-features = false, features = ["backend_drm", "backend_gbm", "backend_egl", "backend_libinput", "backend_session_libseat", "renderer_gl"] }
+smithay = { version = "0.7.1", default-features = false, features = ["backend_drm", "backend_gbm", "backend_egl", "backend_libinput", "backend_session_libseat", "renderer_gl", "wayland_frontend", "desktop"] }
 input = { version = "0.9", features = ["udev"] }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg"] }
+libc = "0.2"

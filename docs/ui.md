@@ -1,6 +1,6 @@
 # Phone UI: our own shell
 
-Status 2026-12-30: step 1a passed (square follows the finger, 90 fps with no late frame). Step 1b passed (`ui/src/shell.rs`: one Slint screen, FemtoVG into a GLES texture, Slint 1.19.1 public API; orientation, text, touch and coordinates checked by eye). `sh ui/build.sh` (needs fontconfig-dev in the sysroot). This file is the reference
+Status 2026-12-30: step 1a passed (square follows the finger, 90 fps with no late frame). Step 1b passed (`ui/src/shell.rs`: one Slint screen, FemtoVG into a GLES texture, Slint 1.19.1 public API; orientation, text, touch and coordinates checked by eye). `sh ui/build.sh` (needs fontconfig-dev in the sysroot). Step 2 built (`ui/src/wayland.rs`: xdg-shell fullscreen toplevels, popups, shm + dmabuf, touch; swipe up from the bottom 80 px goes home; apps at scale 3): kgx starts and stays running with no GPU fault; screen and gesture not yet checked by eye. Status bar (clock, battery; 132 px, #2e2e32) on home and over apps, apps start below it; colour is fixed, TZ comes from the environment (ui.sh on the phone: <+07>-7). This file is the reference
 while the shell is written; change it when a decision changes.
 
 ## Decisions
