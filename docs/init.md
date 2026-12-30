@@ -36,7 +36,10 @@
   15 min soak PASSED (display 60/90 Hz, UFS, NFS, Wi-Fi, BT): 27 rounds, 135 of 135
   display power-offs, 1800 of 1800 pings, no failed service, no new errors, max 46 C.
   Unreclaimable slab grew 1.9 MB in that time (1.4 MB in the display soak): look at it.
-  Not tested: boot and reboot without the cable, poweroff, a hanging service.
+  No-cable boot PASSED 08:25 (button reboot): GPU, AoC, BT, Wi-Fi up by themselves,
+  associated at 35 s; USB (ACM, usb0, TCP shell) came back on replug. ~20 s slower
+  because /lynx/init waits 20 s for a USB host before switch_root (TODO).
+  poweroff works from #228 on (see "Poweroff"). Not tested: a hanging service.
   Kernel #226 = build/b1/boot-226-init.img. Without lynx.init=1 (#225) all is as in R1.
 - R3 Modules in /lib/modules with modprobe and eudev, so other modules load by
   themselves. ath11k, pcie-gs201, hci_uart stay blacklisted there (they need the AoC
@@ -52,3 +55,23 @@
 ## Done when
 10 of 10 normal boots with GPU, Wi-Fi, Bluetooth, touch, reg.sh; reboot and poweroff
 work with and without the cable; 15 min soak.
+
+## Poweroff
+Up to #227 the phone started again by itself after `poweroff`, also without the cable.
+- Cause: WTSR_EN in the RTC of the S2MPG12 (reg 0x03 = 0x0f). With it the PMIC takes
+  the loss of power hold for a reset. The Android driver sets it too, but clears it in
+  its shutdown (rtc-s2mpg12.c); mainline rtc-s5m did not.
+- Proof: #226 with only that bit cleared by a test module stayed off. PWRONSRC (PMIC
+  reg 0x0c) then reads 0x01 (power key); after the restarts by itself it read 0x80.
+- Fix: rtc-s5m clears SMPL_EN, WTSR_EN and COLDRST_EN in a power-off prepare handler,
+  for the S2MPG12 only. The bit is set again at the next boot.
+- #228, cable out: stayed off until the power key was held.
+- Really off, checked with `fastboot oem dmesg` after a poweroff from Linux (WTSR_EN
+  cleared by the test module) and from Android, cable out: same PWRONSRC, OFFSRC, RST_STAT
+  and "Reboot reason: 0xffffffff - Power/Hard Reset".
+- The next start is slow (BL2 step MT:6 10.9 s, 0.15 s after Android), black screen until
+  then: the bootloader trains the DRAM again ("saving ddr training data" in its log). Seen
+  on slot b; the Android comparison ran on slot a. Not a fault of the shutdown.
+- UFS is shut down cleanly: a test module read the state in the power-off prepare step,
+  device in PowerDown mode (3) and link off (0).
+- syscon-poweroff (#227, as on gs101) did not help and is not needed: removed.

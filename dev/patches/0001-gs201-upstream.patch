@@ -4434,6 +4434,58 @@ index 3c77b59ea..cac0a0473 100644
  	{ .name = "s2mps11-regulator", .driver_data = S2MPS11X },
  	{ .name = "s2mps13-regulator", .driver_data = S2MPS13X },
  	{ .name = "s2mps14-regulator", .driver_data = S2MPS14X },
+diff --git a/drivers/rtc/rtc-s5m.c b/drivers/rtc/rtc-s5m.c
+index 031191d4e..2d8a7eba6 100644
+--- a/drivers/rtc/rtc-s5m.c
++++ b/drivers/rtc/rtc-s5m.c
+@@ -661,6 +661,28 @@ static int s5m_rtc_restart_s2mpg10(struct sys_off_data *data)
+ 	return ret ? NOTIFY_BAD : NOTIFY_DONE;
+ }
+ 
++static int s5m_rtc_power_off_prepare_s2mpg12(struct sys_off_data *data)
++{
++	struct s5m_rtc_info *info = data->cb_data;
++	int ret;
++
++	/*
++	 * With WTSR or SMPL enabled, the PMIC takes the loss of power hold for
++	 * a reset or a short power loss and switches the system on again.
++	 */
++	ret = regmap_clear_bits(info->regmap, S2MPG10_RTC_SMPL,
++				S2MPG10_SMPL_SMPL_EN);
++	if (ret)
++		dev_err(info->dev, "Failed to disable SMPL: %d\n", ret);
++
++	ret = regmap_clear_bits(info->regmap, S2MPG10_RTC_WTSR,
++				S2MPG10_WTSR_COLDRST | S2MPG10_WTSR_WTSR_EN);
++	if (ret)
++		dev_err(info->dev, "Failed to disable WTSR: %d\n", ret);
++
++	return NOTIFY_DONE;
++}
++
+ static int s5m_rtc_probe(struct platform_device *pdev)
+ {
+ 	struct sec_pmic_dev *s5m87xx = dev_get_drvdata(pdev->dev.parent);
+@@ -777,6 +799,18 @@ static int s5m_rtc_probe(struct platform_device *pdev)
+ 				       "Failed to register restart handler\n");
+ 	}
+ 
++	/* The RTC of the S2MPG12 is the one of the S2MPG10 */
++	if (s5m87xx->device_type == S2MPG12) {
++		ret = devm_register_sys_off_handler(&pdev->dev,
++						    SYS_OFF_MODE_POWER_OFF_PREPARE,
++						    SYS_OFF_PRIO_DEFAULT,
++						    s5m_rtc_power_off_prepare_s2mpg12,
++						    info);
++		if (ret)
++			return dev_err_probe(&pdev->dev, ret,
++				       "Failed to register power-off handler\n");
++	}
++
+ 	return devm_rtc_register_device(info->rtc_dev);
+ }
+ 
 diff --git a/drivers/soc/samsung/Kconfig b/drivers/soc/samsung/Kconfig
 index 1a5dfdc97..c30cceb8e 100644
 --- a/drivers/soc/samsung/Kconfig
@@ -4938,6 +4990,19 @@ index 19d0f0e12..bed0ea252 100644
  enum s2mps11_irq {
  	S2MPS11_IRQ_PWRONF,
  	S2MPS11_IRQ_PWRONR,
+diff --git a/include/linux/mfd/samsung/rtc.h b/include/linux/mfd/samsung/rtc.h
+index 51c4239a1..dcff3611e 100644
+--- a/include/linux/mfd/samsung/rtc.h
++++ b/include/linux/mfd/samsung/rtc.h
+@@ -162,6 +162,8 @@ enum s2mpg10_rtc_reg {
+ #define WTSR_ENABLE_SHIFT	6
+ #define WTSR_ENABLE_MASK	(1 << WTSR_ENABLE_SHIFT)
+ 
++#define S2MPG10_SMPL_SMPL_EN	BIT(0)
++
+ #define S2MPG10_WTSR_COLDTIMER	GENMASK(6, 5)
+ #define S2MPG10_WTSR_COLDRST	BIT(4)
+ #define S2MPG10_WTSR_WTSRT	GENMASK(3, 1)
 diff --git a/include/linux/mfd/samsung/s2mpg12.h b/include/linux/mfd/samsung/s2mpg12.h
 new file mode 100644
 index 000000000..b149eb4b0

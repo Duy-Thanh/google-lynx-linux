@@ -203,9 +203,10 @@ if [ "$st" = configured ] || [ -n "$UFSROOT" ]; then
 	log "root setup: host $(hostname), time $(date -u '+%F %T') UTC"
 
 	# shell over TCP (busybox here has no telnetd): host runs `nc 10.15.19.2 23`
+	# no password: only for the host on usb0, never on wlan0
 	rm -f /tmp/shfifo; mkdir -p /tmp; mkfifo /tmp/shfifo
 	( while true; do
-		$SHELLCMD < /tmp/shfifo 2>&1 | nc -l -p 23 > /tmp/shfifo
+		$SHELLCMD < /tmp/shfifo 2>&1 | nc -l -s 10.15.19.2 -p 23 10.15.19.1 > /tmp/shfifo
 		sleep 1
 	  done ) &
 	log "nc shell on 10.15.19.2:23"
