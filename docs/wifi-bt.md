@@ -150,7 +150,50 @@ still unloads, and the next insmod boots the chip and connects (10 of 10).
 Seen first with the wrong board file, but it happens with the right one too.
 Cause unknown (stock firmware). Not worked around. Suspend not tested.
 
+## Autostart (2026-12-30, kernel #224)
+
+`/lynx/init` runs `/etc/lynx/boot.sh` of the UFS root in the background (off with
+`lynx.noauto` or `/etc/lynx/noauto`): GPU, AoC and its firmware, PCIe and ath11k,
+the real MAC from the DT, wpa_supplicant and udhcpc (needs /root/wpa.conf). The
+USB default route has metric 1000, so Wi-Fi wins. Install: dev/tools/boot-modules.sh
+KSRC OUT DEST, copy DEST to /lib/lynx-modules/224/ and dev/rootfs/etc to the root.
+3 of 3 temporary boots connected 13-14 s after start; reg.sh fine.
+
 ## Left
 
-Module autoload, a permanent route setup, the real MAC address (wlan0 has a
-placeholder; the real one must not go into git), W4 Bluetooth, W5 power saving.
+A real init system, W4 Bluetooth, W5 power saving.
+
+## W4 (2026-12-30): Bluetooth
+
+DTB `vkb-224-bt` (first try): `hci0` appears, setup times out, UART rx stays 0
+although BT_EN is high. Cause: the USI had no `samsung,clkreq-on`, so UART RX
+got no IP clock (USI_OPTION = 0x1). Writing 0x2 at run time made the chip answer:
+version read, firmware and NVM download, soc logging off and HCI_RESET all pass.
+The same setting is in omamobile's working lynx port.
+
+`vkb-225-btclk` FLASHED (clkreq-on in the DT, 7 ms ramp): rx works from boot.
+
+The silence after HCI_RESET was the firmware: the `hpbtfw21.tlv` / `hpnv21g.bin`
+from the factory vendor.img. With the `linux-firmware` files the setup completes
+(BTFW.HSP.2.1.0-00680, hci0 present, Wi-Fi off). Use the linux-firmware files.
+The stock ones are saved on the phone in /root/bt-stockfw.
+
+### BT and Wi-Fi exclude each other (2026-12-30, open)
+
+| Chip powered on | BT setup | WLAN boot |
+| --- | --- | --- |
+| AoC not running | ok | fails (boot ROM, W2; `mhi -110` when BT was first) |
+| AoC running | patch download times out | ok |
+
+- AoC alone is enough to break BT: no PCIe, WLAN_EN low. wlan0 down or ath11k
+  removed changes nothing. Turning UART auto flow control off changes nothing;
+  the chip itself stops (our CTS goes high).
+- BT first, then AoC: BT stays alive (polled over the HCI user channel), but
+  the WLAN side then does not boot.
+- Fit, not proven: the chip latches something the AoC drives when it is powered
+  on (same thing that switches WLAN secure boot).
+- boot.sh: load() now skips modules that are already loaded (it used to abort).
+
+Not tried: lower BT baud rate with AoC, BT powered first and WLAN_EN toggled
+after AoC, what the AoC does to the gph2/gpp16 pins, stopping AoC after WLAN
+boot. No BlueZ, scan or pairing yet.

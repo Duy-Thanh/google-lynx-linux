@@ -1271,6 +1271,38 @@
 			reg = <0x18020000 0x10000>;
 		};
 
+		/* UART18 of the APM block, wired to the Bluetooth chip */
+		usi18: usi@181b00c0 {
+			compatible = "google,gs201-usi", "samsung,exynos850-usi";
+			reg = <0x181b00c0 0x20>;
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			clocks = <&cmu_apm CLK_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_PCLK>,
+				 <&cmu_apm CLK_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_IPCLK>;
+			clock-names = "pclk", "ipclk";
+			samsung,sysreg = <&sysreg_apm 0x4e4>;
+			samsung,mode = <USI_MODE_UART>;
+			/* UART RX needs the IP clock while idle */
+			samsung,clkreq-on;
+			status = "disabled";
+
+			serial_18: serial@181b0000 {
+				compatible = "google,gs201-uart", "google,gs101-uart";
+				reg = <0x181b0000 0xc0>;
+				clocks = <&cmu_apm CLK_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_PCLK>,
+					 <&cmu_apm CLK_GOUT_BLK_APM_UID_APM_USI1_UART_IPCLKPORT_IPCLK>;
+				clock-names = "uart", "clk_uart_baud0";
+				assigned-clocks = <&cmu_apm CLK_DOUT_CLK_APM_USI1_UART>;
+				assigned-clock-rates = <197000000>;
+				pinctrl-0 = <&uart18_bus>;
+				pinctrl-names = "default";
+				interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH 0>;
+				samsung,uart-fifosize = <256>;
+				status = "disabled";
+			};
+		};
+
 		ap2apm_mailbox: mailbox@18210000 {
 			compatible = "google,gs201-mbox", "google,gs101-mbox";
 			reg = <0x18210000 0x1000>;

@@ -148,7 +148,7 @@ if [ "$st" = configured ] || [ -n "$UFSROOT" ]; then
 		# basic setup the chroot does not get from an init system: hostname,
 		# default route + DNS via the host (NAT)
 		[ -s /newroot/etc/hostname ] && hostname "$(cat /newroot/etc/hostname)"
-		[ -n "$NFSROOT" ] && route add default gw ${NFSROOT%%:*} 2>/dev/null
+		[ -n "$NFSROOT" ] && route add default gw ${NFSROOT%%:*} metric 1000 2>/dev/null
 		grep -q nameserver /newroot/etc/resolv.conf 2>/dev/null || \
 			echo "nameserver 1.1.1.1" > /newroot/etc/resolv.conf
 	}
@@ -195,6 +195,12 @@ if [ "$st" = configured ] || [ -n "$UFSROOT" ]; then
 		sleep 1
 	  done ) &
 	log "nc shell on 10.15.19.2:23"
+
+	# DEV: GPU, AoC and Wi-Fi from the root on UFS, in the background so the
+	# shells come first; off with lynx.noauto or /etc/lynx/noauto in the root
+	if [ -n "$UFSROOT" ] && [ -x /newroot/etc/lynx/boot.sh ] && ! grep -q lynx.noauto /proc/cmdline; then
+		chroot /newroot /etc/lynx/boot.sh </dev/null >/dev/kmsg 2>&1 &
+	fi
 	log "net: $(ifconfig usb0 2>&1 | head -n 2 | tr '\n' ' ')"
 
 	# DEV: USB link monitor. Log every UDC state change with the link/PHY registers.
