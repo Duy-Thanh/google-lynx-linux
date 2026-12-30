@@ -160,6 +160,45 @@ index a707deba6..6a84d72f7 100644
  
  	dynamic_scs_init();
  
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index f2bed2dde..f27c3a083 100644
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -253,4 +253,6 @@ source "drivers/cdx/Kconfig"
+ 
+ source "drivers/resctrl/Kconfig"
+ 
++source "drivers/trusty/Kconfig"
++
+ endmenu
+diff --git a/drivers/Makefile b/drivers/Makefile
+index 0841ea851..ea6b1cdae 100644
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -198,3 +198,4 @@ obj-y				+= resctrl/
+ 
+ obj-$(CONFIG_DIBS)		+= dibs/
+ obj-$(CONFIG_S390)		+= s390/
++obj-$(CONFIG_TRUSTY)		+= trusty/
+diff --git a/drivers/soc/Kconfig b/drivers/soc/Kconfig
+index 483cbdcae..cd139a53c 100644
+--- a/drivers/soc/Kconfig
++++ b/drivers/soc/Kconfig
+@@ -34,4 +34,5 @@ source "drivers/soc/versatile/Kconfig"
+ source "drivers/soc/vt8500/Kconfig"
+ source "drivers/soc/xilinx/Kconfig"
+ 
++source "drivers/soc/google/Kconfig"
+ endmenu
+diff --git a/drivers/soc/Makefile b/drivers/soc/Makefile
+index 5a3efd683..f010c6af8 100644
+--- a/drivers/soc/Makefile
++++ b/drivers/soc/Makefile
+@@ -39,3 +39,4 @@ obj-$(CONFIG_ARCH_U8500)	+= ux500/
+ obj-y				+= versatile/
+ obj-y				+= vt8500/
+ obj-y				+= xilinx/
++obj-y				+= google/
 diff --git a/drivers/soc/samsung/Makefile b/drivers/soc/samsung/Makefile
 index 636a76260..294f400ba 100644
 --- a/drivers/soc/samsung/Makefile
@@ -364,6 +403,18 @@ index f14780345..029b8dfe3 100644
  		ret = run_init_process(ramdisk_execute_command);
  		if (!ret)
  			return 0;
+diff --git a/kernel/kthread.c b/kernel/kthread.c
+index f8a7df2d2..5f8d4d901 100644
+--- a/kernel/kthread.c
++++ b/kernel/kthread.c
+@@ -648,6 +648,7 @@ void kthread_set_per_cpu(struct task_struct *k, int cpu)
+ 	kthread->cpu = cpu;
+ 	set_bit(KTHREAD_IS_PER_CPU, &kthread->flags);
+ }
++EXPORT_SYMBOL_GPL(kthread_set_per_cpu); /* DEV: modular Trusty */
+ 
+ bool kthread_is_per_cpu(struct task_struct *p)
+ {
 diff --git a/kernel/panic.c b/kernel/panic.c
 index 91e48d33b..b0c925eb2 100644
 --- a/kernel/panic.c

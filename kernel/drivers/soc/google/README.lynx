@@ -1,0 +1,4 @@
+DEV import, not for upstream as is: Trusty, GSA and AoC drivers copied from
+https://github.com/omamobile/linux-omamobile commit 7ac3b99b38a0300529c30196aaa546f486950be8
+(drivers/trusty, drivers/soc/google; ALSA and bring-up drivers left out).
+Authorship: see that tree's history.

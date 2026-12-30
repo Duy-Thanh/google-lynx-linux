@@ -88,7 +88,7 @@ the board data must come from the phone. When to use the "g" files is open too.
   OSCCLK). Keep it in mind if the link gets unstable or for L1.2.
 - #221 is needed for the modules (exports dw_handle_msi_irq); boot_b still has #220.
 
-## W2 (2026-12-29): ath11k loaded, boot ROM of the chip refuses the firmware, OPEN
+## W2 (2026-12-29): ath11k loaded, boot ROM of the chip refuses the firmware, solved by A3 below
 
 - Kernel #221, modules in build/b1/w2 and /root/wifi/w2. Needs
   `echo -n /newroot/lib/firmware > /sys/module/firmware_class/parameters/path` first.
@@ -111,3 +111,46 @@ the board data must come from the phone. When to use the "g" files is open too.
 - Tools: dev/tools/chipdump.c (chip memory through the BAR 0 window), dev/tools/gpio.c. Never
   commit dumps: they hold the boot ROM and the serial number.
 - Board data for later: bdwlang.elf if chip_id & 0x10, else bdwlan.elf, installed as board.bin.
+
+## A1-A3 (2026-12-30): AoC first, then Wi-Fi scans
+
+The WCN6855 boot ROM accepts the firmware once the AoC runs before WLAN power
+(found by the omamobile project, linux-omamobile commit 7ac3b99; why is unknown).
+
+- Kernel #223: Trusty, GSA and AoC drivers as modules (kernel/drivers/trusty,
+  kernel/drivers/soc/google; DEV import, ALSA left out), DTS nodes, lynx.config,
+  plus a DEV export of kthread_set_per_cpu (dev patch).
+- Load order: trusty-core, trusty-log, trusty-ipc, trusty-virtio, gsa,
+  gs201-aoc-sysmmu, mailbox-wc, aoc_core; then
+  `echo aoc.bin > /sys/bus/platform/devices/181d0000.aoc/firmware`
+  (82 services, firmware 14022723-polygon; touch still works).
+- Only then: pwrseq-qcom-wcn, pci-pwrctrl-pwrseq, phy-gs201-pcie, pcie-gs201,
+  the ath11k modules.
+- Firmware from the factory vendor image (not committed): amss20.bin as
+  amss.bin, m3.bin, regdb.bin, bdwlang.elf as board.bin (chip_id 0x12).
+- Result: wlan0 up, scan finds networks on 2.4 and 5 GHz.
+
+## W3 (2026-12-30): connect and soak, done
+
+- wpa_supplicant 2.12 (Alpine apks installed by hand), WPA2, 5 GHz 80 MHz,
+  -47 dBm, DHCP. PC to phone 145 Mbit/s in a single short test.
+- Internet needed the USB default route removed first
+  (`ip route del default via 10.15.19.1 dev usb0`); it wins over wlan0.
+  Runtime only.
+- Soak 15 min: 79 downloads of 100 MiB from the PC, 89-176 Mbit/s, 0% ping
+  loss, no kernel errors, AoC 82 services, 43-44 C.
+- `ip link set wlan0 down/up`: 20 of 20 reconnect, no crash.
+
+## Known issue: firmware crash on driver removal
+
+10 of 10 `rmmod ath11k_pci`: `firmware crashed: MHI_CB_EE_RDDM` about 0.1 s
+after the driver sends QMI "wlan mode off" (inferred from the timeout stamp),
+then `failed to wait wlan mode request (mode 4): -110` after 10 s. The module
+still unloads, and the next insmod boots the chip and connects (10 of 10).
+Seen first with the wrong board file, but it happens with the right one too.
+Cause unknown (stock firmware). Not worked around. Suspend not tested.
+
+## Left
+
+Module autoload, a permanent route setup, the real MAC address (wlan0 has a
+placeholder; the real one must not go into git), W4 Bluetooth, W5 power saving.

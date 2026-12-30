@@ -21,3 +21,12 @@
 		bootargs = "earlycon=gs101,mmio32,0x10a00000 panic=5 rdinit=/lynx/init lynx.nfsroot=10.15.19.1:/srv/lynx";
 	};
 };
+
+/* DEV: AoC for Wi-Fi; all drivers are modules, loaded by hand */
+&trusty { status = "okay"; };
+&gsa { status = "okay"; };
+&aoc_sysmmu { status = "okay"; };
+&aoc_mbox_a32 { status = "okay"; };
+&aoc_mbox_f1 { status = "okay"; };
+&aoc_mbox_p6 { status = "okay"; };
+&aoc { status = "okay"; };
