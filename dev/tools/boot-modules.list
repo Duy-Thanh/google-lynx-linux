@@ -24,3 +24,10 @@ net/qrtr/qrtr-mhi.ko
 drivers/soc/qcom/qmi_helpers.ko
 drivers/net/wireless/ath/ath11k/ath11k.ko
 drivers/net/wireless/ath/ath11k/ath11k_pci.ko
+crypto/kpp.ko
+crypto/ecc.ko
+crypto/ecdh_generic.ko
+net/bluetooth/bluetooth.ko
+drivers/bluetooth/btqca.ko
+drivers/bluetooth/btbcm.ko
+drivers/bluetooth/hci_uart.ko

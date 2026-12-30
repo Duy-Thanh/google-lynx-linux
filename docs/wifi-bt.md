@@ -222,6 +222,18 @@ the wrong id breaks was not looked up.
 Ruled out on the way: 0.95 V buck kept on from before the AoC start plus a
 WLAN_EN pulse, as Android does (BT still failed with the wrong id).
 
-DTB `vkb-226-aocid` has the ids: built, checks clean, not flashed. Wi-Fi was
-also brought up with the wrong id before, so check it again with the new DTB.
-Left: BT modules in boot.sh, BT address from the DT, BlueZ, scan, pairing, soak.
+DTB `vkb-226-aocid` has the ids: FLASHED. Normal boot with the stock modules: GPU,
+AoC (82 services), Wi-Fi and BT setup all fine, no timeout or crash. Touch with
+the new AoC board id works too (no errors in the log).
+
+### BlueZ and autostart (2026-12-30)
+
+- Alpine `bluez` + `bluez-btmgmt` 5.88 (installed over Wi-Fi with apk).
+- The controller comes up unconfigured. boot.sh sets the address of
+  /chosen/config/bt_addr with `btmgmt public-addr`, then starts dbus and bluetoothd.
+- 20 s scan with Wi-Fi connected: 43 devices, no error.
+- Autostart: 3 of 3 normal boots with Wi-Fi, GPU and Bluetooth (powered, br/edr +
+  le), no timeout. /run is on the disk, a stale dbus.pid had stopped dbus once.
+- Left (TODO.md): pairing, soak, kernel options.
+- A new rootfs needs: the two packages, linux-firmware hpbtfw21.tlv + hpnv21g.bin
+  in /lib/firmware/qca, modules from dev/tools/boot-modules.sh.

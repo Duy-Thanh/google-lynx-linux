@@ -34,6 +34,10 @@ Keep this current: every item that is left open goes here (updated 2026-12-30).
 
 ## Later
 vibrator, fingerprint, NFC, GPS, audio and sensors (AoC), modem, camera
-- Bluetooth: works together with Wi-Fi once the AoC gets the lynx board id (wifi-bt.md W4). Flash `vkb-226-aocid`, then BT modules in boot.sh, BT address, BlueZ, scan, pairing, soak.
+- Bluetooth: autostart, address and scan work. Left:
+  - pairing: postponed on 2026-12-30, not tried yet; easiest with the iPhone 11 or the laptop
+  - 15 min soak together with Wi-Fi, after pairing
+  - audio, after AoC audio works
+- Kernel options for Bluetooth, for the next build: BT_LE is off (LE still shows as active, check LE pairing), BT_RFCOMM, BT_BNEP, UHID, INPUT_UINPUT, CRYPTO_USER_API_HASH/SKCIPHER are off; build hidp.
 - AoC: "unsupported sensor power list" and "dmic power list" and "failed to register acpm aoc reset callback" in dmesg, not looked at yet.
 - Debug finding: rmmod hci_uart during a stuck firmware download crashed once and blocked the reboot (seen with a debug btqca only).

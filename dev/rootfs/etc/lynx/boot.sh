@@ -1,5 +1,5 @@
 #!/bin/sh
-# DEV: load the modules that need an order, then connect Wi-Fi. Run by /lynx/init.
+# DEV: load the modules that need an order, start Bluetooth, connect Wi-Fi. Run by /lynx/init.
 # Modules: /lib/lynx-modules/<kernel build number>/ (dev/tools/boot-modules.sh)
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [ -e /etc/lynx/noauto ] && exit 0
@@ -12,6 +12,20 @@ load() {
 		grep -q "^$(echo $m | tr - _) " /proc/modules && continue
 		insmod $M/$m.ko || { log "insmod $m failed"; return 1; }
 	done
+}
+bluetooth() {
+	a=$(tr -d '\000' < /proc/device-tree/chosen/config/bt_addr | tr -d ':')
+	echo "$a" | grep -qE '^[0-9A-Fa-f]{12}$' || { log "no BT address in the DT"; return 1; }
+	i=0
+	until timeout 5 btmgmt public-addr "$(echo "$a" | sed 's/../&:/g; s/:$//')" </dev/null |
+			grep -q complete; do
+		[ $i -lt 15 ] || { log "BT address not set"; return 1; }; sleep 1; i=$((i + 1))
+	done
+	mkdir -p /run/dbus
+	# /run is on the disk here, so a pid file may be from the last boot
+	pidof dbus-daemon || { rm -f /run/dbus/*; dbus-uuidgen --ensure; dbus-daemon --system; }
+	/usr/lib/bluetooth/bluetoothd &
+	log "Bluetooth started"
 }
 # the kernel sees this root under /newroot
 echo -n /newroot/lib/firmware > /sys/module/firmware_class/parameters/path
@@ -26,6 +40,12 @@ echo aoc.bin > $A/firmware || { log "AoC firmware load failed"; exit 1; }
 i=0; until grep -q '^Services : [1-9]' $A/services; do
 	[ $i -lt 30 ] || { log "AoC did not start"; exit 1; }; sleep 1; i=$((i + 1)); done
 log "AoC: $(head -n 1 $A/services)"
+
+# Bluetooth: modules in order, the rest in the background. The controller has no address of its own: it
+# stays unconfigured until it gets the one the bootloader passes in the DT.
+if load pwrseq-qcom-wcn rfkill kpp ecc ecdh_generic bluetooth btqca btbcm hci_uart; then
+	bluetooth >/dev/null 2>&1 &
+fi
 
 load pwrseq-qcom-wcn pci-pwrctrl-pwrseq phy-gs201-pcie pcie-gs201 \
 	rfkill libarc4 ctr ccm gcm cfg80211 mac80211 ath mhi qrtr qrtr-mhi \
