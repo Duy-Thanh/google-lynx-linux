@@ -178,7 +178,7 @@ from the factory vendor.img. With the `linux-firmware` files the setup completes
 (BTFW.HSP.2.1.0-00680, hci0 present, Wi-Fi off). Use the linux-firmware files.
 The stock ones are saved on the phone in /root/bt-stockfw.
 
-### BT and Wi-Fi exclude each other (2026-12-30, open)
+### BT and Wi-Fi exclude each other (2026-12-30, solved, see below)
 
 | Chip powered on | BT setup | WLAN boot |
 | --- | --- | --- |
@@ -190,10 +190,38 @@ The stock ones are saved on the phone in /root/bt-stockfw.
   the chip itself stops (our CTS goes high).
 - BT first, then AoC: BT stays alive (polled over the HCI user channel), but
   the WLAN side then does not boot.
-- Fit, not proven: the chip latches something the AoC drives when it is powered
-  on (same thing that switches WLAN secure boot).
 - boot.sh: load() now skips modules that are already loaded (it used to abort).
 
-Not tried: lower BT baud rate with AoC, BT powered first and WLAN_EN toggled
-after AoC, what the AoC does to the gph2/gpp16 pins, stopping AoC after WLAN
-boot. No BlueZ, scan or pairing yet.
+Second round (04:00-04:30), the BT core boots in another mode when the AoC runs:
+
+- Version read works in both modes. With the AoC on, the chip answers no HCI
+  command at all (even with 0 bytes) and stays at 115200 after the baud rate
+  command, so at 3 Mbaud it looks dead.
+- At 115200 it takes the whole patch: every segment gets `04 0e 06 01 00 fc 00
+  1e 03` (AoC off: no answer per segment, as the file asks) and the last one the
+  event `04 ff 05 00 00 00 13 01`. The NVM goes the same way. btqca stops at the
+  extra byte ("TLV response size mismatch"). After patch + NVM, HCI_RESET still
+  gets no answer. Same with the vendor and the linux-firmware patch.
+- Of all AP GPIO banks only gpa3-3 (our CTS, the chip's RTS) changes when the
+  AoC starts: weakly pulled high while the chip is off. A pull-down there does
+  not help, so it is a symptom. BT_WAKE (gpp16-3) high does not help.
+- Android's HAL uses the normal order (version, baud, patch, NVM, reset), so on
+  Android the BT core boots in the normal mode although the AoC runs. btpower
+  keeps the 0.95 V buck on; hci_qca drops it. In an old Android log WLAN_EN is
+  first raised at 11.66 s, before the AoC comes online at 13.60 s.
+
+### Cause and fix: AoC board id
+
+The AoC node had no `google,board-id`/`google,board-rev`, so the firmware got
+0x20202 ("Assuming R4/O6 board configuration" in dmesg), a Pixel 6 board, and
+not the 0x30501 / 0x10000 that the stock DTB gives (`aoc-board-id`, "L10").
+Tested with an aoc_core.ko that has the right id as its default: BT setup at
+3 Mbaud and Wi-Fi work together, stock hci_qca/btqca, no other change. Which pad
+the wrong id breaks was not looked up.
+
+Ruled out on the way: 0.95 V buck kept on from before the AoC start plus a
+WLAN_EN pulse, as Android does (BT still failed with the wrong id).
+
+DTB `vkb-226-aocid` has the ids: built, checks clean, not flashed. Wi-Fi was
+also brought up with the wrong id before, so check it again with the new DTB.
+Left: BT modules in boot.sh, BT address from the DT, BlueZ, scan, pairing, soak.

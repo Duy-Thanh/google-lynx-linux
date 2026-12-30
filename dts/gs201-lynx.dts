@@ -152,6 +152,12 @@
 
 };
 
+/* the firmware sets up its pads by board, the wrong id breaks Bluetooth */
+&aoc {
+	google,board-id = <0x30501>;
+	google,board-rev = <0x10000>;
+};
+
 &reserved_memory {
 	/* --- firmware owned, never touch (no-map) --- */
 	ect_binary@90000000 {

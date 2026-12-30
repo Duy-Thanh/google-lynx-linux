@@ -34,4 +34,6 @@ Keep this current: every item that is left open goes here (updated 2026-12-30).
 
 ## Later
 vibrator, fingerprint, NFC, GPS, audio and sensors (AoC), modem, camera
-- Bluetooth and Wi-Fi do not work together yet: BT needs the AoC off at chip power-on, WLAN needs it on (wifi-bt.md W4).
+- Bluetooth: works together with Wi-Fi once the AoC gets the lynx board id (wifi-bt.md W4). Flash `vkb-226-aocid`, then BT modules in boot.sh, BT address, BlueZ, scan, pairing, soak.
+- AoC: "unsupported sensor power list" and "dmic power list" and "failed to register acpm aoc reset callback" in dmesg, not looked at yet.
+- Debug finding: rmmod hci_uart during a stuck firmware download crashed once and blocked the reboot (seen with a debug btqca only).
