@@ -1,0 +1,17 @@
+#!/sbin/openrc-run
+description="DEV: NFS export of the USB host on /mnt/pc, its var/tmp on /var/tmp"
+command=/etc/lynx/nfs-dev.sh
+command_background=yes
+pidfile=/run/lynx-nfs.pid
+
+depend() {
+	need localmount
+	after bootmisc
+}
+
+stop_post() {
+	# lazily: the cable may be out
+	umount -l /var/tmp 2>/dev/null
+	umount -l /mnt/pc 2>/dev/null
+	return 0
+}

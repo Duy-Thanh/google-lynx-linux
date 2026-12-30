@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+description="Bluetooth controller: modules and address"
+
+depend() {
+	need lynx-aoc
+	before bluetooth
+}
+
+# The controller has no address of its own, it stays unconfigured until it gets
+# the one the bootloader passes in the DT.
+set_address() {
+	timeout 5 btmgmt public-addr "$1" </dev/null | grep -q complete
+}
+
+start() {
+	. /etc/lynx/functions.sh
+	ebegin "Starting the Bluetooth controller"
+	firmware_path
+	load pwrseq-qcom-wcn rfkill kpp ecc ecdh_generic bluetooth btqca btbcm hci_uart ||
+		{ eend 1; return 1; }
+	load rfcomm bnep hidp	# profiles, not in kernels before #225
+	a=$(tr -d '\000' < /proc/device-tree/chosen/config/bt_addr | tr -d ':')
+	echo "$a" | grep -qE '^[0-9A-Fa-f]{12}$' &&
+	wait_for 15 set_address "$(echo "$a" | sed 's/../&:/g; s/:$//')" &&
+		log "Bluetooth address set"
+	eend $? "no Bluetooth address"
+}

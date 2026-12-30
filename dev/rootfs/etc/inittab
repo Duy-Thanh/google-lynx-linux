@@ -1,0 +1,10 @@
+# busybox init, used when /lynx/init switches the root (lynx.init=1)
+::sysinit:/etc/lynx/early.sh
+::sysinit:/sbin/openrc --nocolor sysinit
+::sysinit:/sbin/openrc --nocolor boot
+::once:/etc/lynx/default.sh
+# shell over USB (host: /dev/ttyACM0); no getty on the screen, root has no password
+ttyGS0::respawn:-/bin/sh
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc --nocolor shutdown
+::shutdown:/etc/lynx/last.sh

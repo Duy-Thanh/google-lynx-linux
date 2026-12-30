@@ -1,0 +1,5 @@
+clock="UTC"
+clock_args=""
+# the RTC is shared with Android
+clock_systohc="NO"
+clock_hctosys="YES"

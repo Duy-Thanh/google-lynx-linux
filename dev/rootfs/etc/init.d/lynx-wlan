@@ -1,0 +1,25 @@
+#!/sbin/openrc-run
+description="Wi-Fi driver (PCIe, ath11k) and MAC address"
+
+depend() {
+	need lynx-aoc
+	after lynx-bt
+	before wpa_supplicant
+}
+
+start() {
+	. /etc/lynx/functions.sh
+	ebegin "Starting the Wi-Fi driver"
+	firmware_path
+	load pwrseq-qcom-wcn pci-pwrctrl-pwrseq phy-gs201-pcie pcie-gs201 \
+		rfkill libarc4 ctr ccm gcm cfg80211 mac80211 ath mhi qrtr qrtr-mhi \
+		qmi_helpers ath11k ath11k_pci && wait_for 30 test -e /sys/class/net/wlan0 ||
+		{ eend 1 "no wlan0"; return 1; }
+	# the real MAC address, as the bootloader passes it in the DT
+	mac=$(tr -d '\000' < /proc/device-tree/chosen/config/wlan_mac1 2>/dev/null | tr -d ':')
+	if echo "$mac" | grep -qE '^[0-9A-Fa-f]{12}$'; then
+		ip link set wlan0 address "$(echo "$mac" | sed 's/../&:/g; s/:$//')" || log "MAC not set"
+	fi
+	ip link set wlan0 up && log "wlan0 up"
+	eend $?
+}

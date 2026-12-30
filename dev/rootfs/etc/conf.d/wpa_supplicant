@@ -1,0 +1,4 @@
+wpa_supplicant_if="wlan0"
+wpa_supplicant_conf="/root/wpa.conf"
+command_user="root:root"
+rc_need="lynx-wlan"

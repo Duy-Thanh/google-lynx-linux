@@ -125,6 +125,20 @@ log "udc state after ${i}s: ${st:-none}"
 
 if [ "$st" = configured ] || [ -n "$UFSROOT" ]; then
 
+	# lynx.init=1: hand over to the init system of the root (docs/init.md, R2).
+	# PID 1 becomes /sbin/init there; the watchdog feeders above keep running.
+	# The tools go to a tmpfs, because switch_root empties the initramfs.
+	if [ -n "$UFSROOT" ] && grep -q 'lynx\.init=1' /proc/cmdline &&
+	   [ -x /newroot/etc/lynx/early.sh ] && grep -q lynx/early.sh /newroot/etc/inittab; then
+		log "switch_root to /sbin/init"
+		mkdir -p /newroot/lynx
+		mount -t tmpfs -o mode=755 lynxtools /newroot/lynx
+		cp -a /lynx/. /newroot/lynx/
+		for m in proc sys dev; do mkdir -p /newroot/$m; mount --move /$m /newroot/$m; done
+		: > /init	# switch_root wants to see that this is an initramfs
+		exec switch_root -c /dev/console /newroot /sbin/init
+	fi
+
 	# live kernel log on ttyGS1 (host: cat /dev/ttyACM1)
 	( while true; do cat /dev/kmsg > /dev/ttyGS1 2>/dev/null; sleep 1; done ) &
 

@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+description="AoC firmware. The Wi-Fi/Bluetooth chip must be powered up after it"
+
+depend() {
+	need localmount
+	after lynx-gpu
+}
+
+running() { grep -q '^Services : [1-9]' $AOC/services; }
+
+start() {
+	. /etc/lynx/functions.sh
+	ebegin "Starting the AoC"
+	firmware_path
+	load trusty-core trusty-log trusty-ipc trusty-virtio gsa gs201-aoc-sysmmu \
+		mailbox-wc aoc_core &&
+	wait_for 20 test -e $AOC/firmware &&
+	{ running || echo aoc.bin > $AOC/firmware; } &&
+	wait_for 30 running && log "AoC: $(head -n 1 $AOC/services)"
+	eend $? "the AoC did not start"
+}

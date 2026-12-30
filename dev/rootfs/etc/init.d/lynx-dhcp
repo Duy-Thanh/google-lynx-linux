@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+description="DHCP client for wlan0"
+supervisor=supervise-daemon
+command=/sbin/udhcpc
+# in the foreground; a new try about every 3 s until the link is up
+command_args="-f -i wlan0 -t 1 -T 2 -A 1"
+output_log=/dev/null
+error_log=/dev/null
+
+depend() {
+	need lynx-wlan
+	after wpa_supplicant
+	provide net
+}

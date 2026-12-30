@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+description="GPU driver (panthor)"
+
+depend() {
+	need localmount
+}
+
+start() {
+	. /etc/lynx/functions.sh
+	ebegin "Loading the GPU driver"
+	firmware_path
+	load drm_exec gpu-sched drm_gpuvm panthor && log "GPU loaded"
+	eend $?
+}

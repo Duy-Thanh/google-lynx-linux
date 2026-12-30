@@ -1,0 +1,4 @@
+#!/bin/sh
+# lynx-reboot [MODE]: clean reboot, e.g. `lynx-reboot bootloader`
+[ -z "$1" ] || echo "$1" > /run/lynx-reboot
+exec reboot

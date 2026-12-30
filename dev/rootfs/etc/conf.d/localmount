@@ -1,0 +1,2 @@
+# /lynx: tools of the initramfs, needed until the very end
+no_umounts="/lynx"
