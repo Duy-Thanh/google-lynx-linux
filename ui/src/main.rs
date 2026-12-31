@@ -1,6 +1,7 @@
 //! Step 2 (docs/ui.md): Slint home screen, fullscreen Wayland apps, swipe up for home.
 //! Usage: lynx-ui [seconds] [refresh_hz]; 0 or no seconds: run until killed.
 
+mod apps;
 mod keyboard;
 mod shell;
 mod wayland;
@@ -49,7 +50,7 @@ const IDLE: Duration = Duration::from_secs(60);
 /// The power key: evdev KEY_POWER, offset by 8 as XKB keycodes are.
 const KEY_POWER: u32 = 116 + 8;
 /// The keyboard button in the status bar: its left and right edges.
-const TOGGLE: std::ops::Range<f64> = 700.0..890.0;
+const TOGGLE: std::ops::Range<f64> = 670.0..850.0;
 
 struct State {
     renderer: GlesRenderer,
@@ -58,13 +59,17 @@ struct State {
     shell: shell::Shell,
     wl: wayland::Wayland,
     socket: String,
-    children: Vec<Child>,
+    apps: Vec<apps::App>,
+    /// What was launched and still runs, by desktop entry.
+    running: Vec<(String, Child)>,
     started: Instant,
     /// The app is on screen, not the home screen.
     foreground: bool,
     redraw: bool,
     in_flight: bool,
     screen_off: bool,
+    /// The lock screen covers everything until swiped away.
+    locked: bool,
     last_input: Instant,
     /// The home gesture in progress: its slot and where it started (physical).
     swipe: Option<(TouchSlot, f64)>,
@@ -102,10 +107,18 @@ impl State {
             }
             self.surface.reset_buffers();
             self.in_flight = false;
+            self.set_locked(true);
         }
         self.screen_off = !on;
         self.redraw = on;
         println!("screen {} ({why})", if on { "on" } else { "off" });
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
+        self.shell.set_locked(locked);
+        // what was on screen comes back with the unlock
+        self.show_app(self.foreground);
     }
 
     fn show_app(&mut self, app: bool) {
@@ -113,7 +126,8 @@ impl State {
         self.redraw = true;
         // the held key goes to the app that got it
         self.release_key();
-        self.shell.set_app(app, app && self.keyboard_on);
+        let seen = app && !self.locked;
+        self.shell.set_app(seen, seen && self.keyboard_on);
         let focus = if app { self.wl.app() } else { None };
         if let Some(keyboard) = self.wl.seat.get_keyboard() {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
@@ -178,23 +192,34 @@ impl State {
         ours
     }
 
-    fn launch(&mut self) {
-        if !self.wl.toplevels.is_empty() {
-            return self.show_app(true);
+    fn launch(&mut self, index: usize) {
+        self.running.retain_mut(|(_, c)| matches!(c.try_wait(), Ok(None)));
+        let Some(app) = self.apps.get(index) else { return };
+        if let Some((_, child)) = self.running.iter().find(|(id, _)| *id == app.id) {
+            // no window yet: still starting
+            if self.wl.raise(child.id()) {
+                self.show_app(true);
+            }
+            return;
         }
-        self.children.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
-        if !self.children.is_empty() {
-            return; // still starting
+        // each app in a session bus of its own, which ends with it
+        let mut command = Command::new("dbus-run-session");
+        command.arg("--");
+        if app.terminal {
+            command.args(["kgx", "-e"]);
         }
-        let child = Command::new("dbus-run-session")
-            .args(["--", "kgx"])
+        command
+            .args(&app.command)
             .env("WAYLAND_DISPLAY", &self.socket)
             .env("GDK_BACKEND", "wayland")
-            .env("LANG", "C.UTF-8")
-            .spawn();
-        match child {
-            Ok(c) => self.children.push(c),
-            Err(e) => eprintln!("kgx: {e}"),
+            .env("QT_QPA_PLATFORM", "wayland")
+            .env("LANG", "C.UTF-8");
+        if let Some(home) = std::env::var_os("HOME") {
+            command.current_dir(home);
+        }
+        match command.spawn() {
+            Ok(c) => self.running.push((app.id.clone(), c)),
+            Err(e) => eprintln!("{}: {e}", app.id),
         }
     }
 
@@ -217,7 +242,7 @@ impl State {
     }
 
     fn app_elements(&mut self) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
-        let Some(root) = self.wl.app().filter(|_| self.foreground) else { return Vec::new() };
+        let Some(root) = self.wl.app().filter(|_| self.foreground && !self.locked) else { return Vec::new() };
         let scale = f64::from(wayland::APP_SCALE);
         let mut out = Vec::new();
         let top: Point<i32, Logical> = (0, wayland::TOP).into();
@@ -235,8 +260,8 @@ impl State {
     }
 
     fn draw(&mut self) -> Result<(), Box<dyn Error>> {
-        if self.shell.launch.replace(false) {
-            self.launch();
+        if let Some(index) = self.shell.launch.take() {
+            self.launch(index);
         }
         // in an app, what changes here is the status bar
         if self.shell.update(&mut self.renderer)? {
@@ -281,7 +306,7 @@ impl State {
         self.surface.queue_buffer(Some(sync), None, ())?;
         self.in_flight = true;
         self.redraw = false;
-        if let Some(root) = self.wl.app().filter(|_| self.foreground) {
+        if let Some(root) = self.wl.app().filter(|_| self.foreground && !self.locked) {
             let time = self.started.elapsed();
             let output = &self.wl.output;
             let popups = PopupManager::popups_for_surface(&root).map(|(p, _): (PopupKind, _)| p.wl_surface().clone());
@@ -293,6 +318,12 @@ impl State {
     }
 
     fn touch_down(&mut self, slot: TouchSlot, at: Point<f64, Physical>, time: u32) {
+        if self.locked {
+            // nothing below hears of this finger
+            self.shell_slots.push(slot);
+            self.swipe = Some((slot, at.y));
+            return;
+        }
         if !self.foreground {
             return self.shell.touch((at.x as f32, at.y as f32), true);
         }
@@ -437,7 +468,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 if let Some((slot, start)) = state.swipe {
                     if slot == event.slot() && start - p.y > SWIPE {
                         state.swipe = None;
-                        state.show_app(false);
+                        if state.locked {
+                            state.set_locked(false);
+                        } else {
+                            state.show_app(false);
+                            // the rest of this swipe must not press what is now under it
+                            state.shell_slots.push(slot);
+                        }
                     }
                 } else if state.shell_slots.contains(&event.slot()) {
                 } else if !state.foreground {
@@ -495,10 +532,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     shell.set_status();
     shell.set_keys(&Default::default());
-    handle.insert_source(Timer::from_duration(Duration::from_secs(5)), |_, _, state: &mut State| {
+    handle.insert_source(Timer::from_duration(Duration::from_secs(2)), |_, _, state: &mut State| {
         state.shell.set_status();
-        TimeoutAction::ToDuration(Duration::from_secs(5))
+        TimeoutAction::ToDuration(Duration::from_secs(2))
     })?;
+    let apps = apps::installed();
+    println!("{} apps", apps.len());
+    shell.set_apps(&apps);
     let mut state = State {
         shell,
         renderer,
@@ -506,12 +546,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         size,
         wl,
         socket: name,
-        children: Vec::new(),
+        apps,
+        running: Vec::new(),
         started: Instant::now(),
         foreground: false,
         redraw: true,
         in_flight: false,
         screen_off: false,
+        locked: false,
         last_input: Instant::now(),
         swipe: None,
         keyboard: Default::default(),
@@ -520,6 +562,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         shell_slots: Vec::new(),
         error: None,
     };
+
+    state.set_locked(true);
 
     let end = (seconds > 0).then(|| Instant::now() + Duration::from_secs(seconds));
     while end.is_none_or(|end| Instant::now() < end) {
@@ -531,7 +575,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Err(e.into());
         }
     }
-    for child in &mut state.children {
+    for (_, child) in &mut state.running {
         let _ = child.kill();
     }
     Ok(())

@@ -27,15 +27,21 @@ use smithay::{
     utils::{Physical, Size},
 };
 
-use crate::keyboard::{Keyboard, Kind};
+use crate::{apps::App, keyboard::{Keyboard, Kind}};
 
 slint::slint! {
     #[edition = "1.19"]
     export struct Cap { x: int, y: int, w: int, label: string, accent: bool, icon: int }
+    export struct Tile { name: string, initial: string, icon: image }
     export component Home inherits Window {
-        callback launch();
+        callback launch(int);
+        in property <[Tile]> tiles;
         in property <string> clock;
+        in property <string> date;
+        in property <bool> locked;
         in property <string> battery;
+        // 0: on battery, 1: plugged in but not charging, 2: charging
+        in property <int> power;
         in property <bool> in-app;
         in property <bool> keyboard;
         in property <[Cap]> caps;
@@ -46,21 +52,35 @@ slint::slint! {
             x: 0; y: 0; width: 100%; height: 140phx; // 132 used over apps: keeps the soft edge out
             background: #2e2e32;
             Text { x: 24px; y: 66phx - self.height / 2; text: root.clock; font-size: 16px; font-weight: 600; color: white; }
-            Text { x: parent.width - self.width - 24px; y: 66phx - self.height / 2; text: root.battery; font-size: 16px; font-weight: 600; color: white; }
+            batt := Text { x: parent.width - self.width - 24px; y: 66phx - self.height / 2; text: root.battery; font-size: 16px; font-weight: 600; color: white; }
+            // a bolt while charging, a plug when the cable only powers the phone
+            if root.power > 0: Path {
+                x: batt.x - 48phx; y: 66phx - self.height / 2; width: 40phx; height: 48phx;
+                viewbox-width: 20; viewbox-height: 24;
+                stroke: root.power == 2 ? #4cd964 : white; stroke-width: 4phx;
+                fill: root.power == 2 ? #4cd964 : transparent;
+                commands: root.power == 2 ? "M 12 2 L 3 14 L 9 14 L 8 22 L 17 10 L 11 10 Z"
+                    : "M 7 2 L 7 8 M 13 2 L 13 8 M 4 8 L 16 8 L 16 12 L 12 17 L 8 17 L 4 12 Z M 10 17 L 10 23";
+            }
             // keyboard toggle, only over apps; the compositor handles the tap
             if root.in-app: Rectangle {
-                x: 720phx; y: 18phx; width: 140phx; height: 96phx; border-radius: 18phx;
+                x: 690phx; y: 18phx; width: 140phx; height: 96phx; border-radius: 18phx;
                 background: root.keyboard ? #4db3ff : #4a4a50;
                 Text { text: "ABC"; font-size: 14px; font-weight: 700; color: root.keyboard ? #0d121f : white; }
             }
         }
         Text { y: 80px; width: 100%; horizontal-alignment: center; text: "lynx-ui"; font-size: 40px; color: white; }
-        Rectangle {
-            x: (parent.width - self.width) / 2; y: 300px;
-            width: 180px; height: 90px; border-radius: 22px;
-            background: touch.pressed ? #ff8c1a : #4db3ff;
-            Text { text: "Terminal"; font-size: 26px; color: #0d121f; }
-            touch := TouchArea { clicked => { root.launch(); } }
+        // the applications, four to a row
+        for tile[i] in root.tiles: Rectangle {
+            x: mod(i, 4) * 270phx; y: 360phx + floor(i / 4) * 300phx; width: 270phx; height: 280phx;
+            Rectangle {
+                x: (parent.width - self.width) / 2; y: 16phx; width: 180phx; height: 180phx; border-radius: 44phx;
+                background: touch.pressed ? #4db3ff : #262a36;
+                Image { width: 136phx; height: 136phx; source: tile.icon; }
+                Text { text: tile.initial; font-size: 30px; color: white; }
+            }
+            Text { x: 8phx; y: 212phx; width: parent.width - 16phx; horizontal-alignment: center; overflow: elide; text: tile.name; font-size: 13px; color: white; }
+            touch := TouchArea { clicked => { root.launch(i); } }
         }
         Text { y: parent.height - 70px; width: 100%; horizontal-alignment: center; text: "swipe up from the bottom edge: home"; font-size: 14px; color: #9fb0d0; }
         // the keyboard: the compositor draws this strip over apps and reads the touches
@@ -81,6 +101,14 @@ slint::slint! {
                         : "M 20 5 L 20 13 L 5 13 M 9 9 L 5 13 L 9 17";
                 }
             }
+        }
+        // the lock screen; the compositor reads the swipe
+        if root.locked: Rectangle {
+            x: 0; y: 140phx; width: 100%; height: parent.height - 140phx;
+            background: #0d121f;
+            Text { y: 340phx; width: 100%; horizontal-alignment: center; text: root.clock; font-size: 88px; font-weight: 300; color: white; }
+            Text { y: 660phx; width: 100%; horizontal-alignment: center; text: root.date; font-size: 20px; color: #9fb0d0; }
+            Text { y: parent.height - 200phx; width: 100%; horizontal-alignment: center; text: "swipe up to unlock"; font-size: 16px; color: #9fb0d0; }
         }
     }
 }
@@ -126,15 +154,29 @@ unsafe impl OpenGLInterface for Gl {
     }
 }
 
-/// Local time as HH:MM, per the TZ variable.
-fn clock() -> String {
+/// Local time, per the TZ variable.
+fn now() -> libc::tm {
     // SAFETY: time() takes a null pointer; localtime_r fills the zeroed struct.
     unsafe {
         let now = libc::time(std::ptr::null_mut());
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&now, &mut tm);
-        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+        tm
     }
+}
+
+fn clock() -> String {
+    let tm = now();
+    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+}
+
+fn date() -> String {
+    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS: [&str; 12] = [
+        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+    ];
+    let tm = now();
+    format!("{}, {} {}", DAYS[tm.tm_wday as usize % 7], tm.tm_mday, MONTHS[tm.tm_mon as usize % 12])
 }
 
 /// Charge of the first battery, empty if there is none.
@@ -145,6 +187,26 @@ fn battery() -> String {
         .filter(|d| std::fs::read_to_string(d.path().join("type")).is_ok_and(|t| t.trim() == "Battery"))
         .find_map(|d| std::fs::read_to_string(d.path().join("capacity")).ok())
         .map_or(String::new(), |c| format!("{}%", c.trim()))
+}
+
+/// What the cable does, as the `power` property counts it.
+fn power() -> i32 {
+    let Ok(supplies) = std::fs::read_dir("/sys/class/power_supply") else { return 0 };
+    let mut plugged = 0;
+    for d in supplies.flatten() {
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap_or_default();
+        if read("type").trim() == "Battery" {
+            continue; // the fuel gauge says "Discharging" for a full battery on the cable
+        }
+        if read("status").trim() == "Charging" {
+            return 2;
+        }
+        // 1, or 2 for a programmable supply
+        if !matches!(read("online").trim(), "" | "0") {
+            plugged = 1;
+        }
+    }
+    plugged
 }
 
 struct Adapter {
@@ -188,8 +250,8 @@ pub struct Shell {
     home: Home,
     down: Cell<bool>,
     last: Cell<LogicalPosition>,
-    /// Set when the Terminal button is tapped.
-    pub launch: Rc<Cell<bool>>,
+    /// The application tapped on the home screen.
+    pub launch: Rc<Cell<Option<usize>>>,
     framebuffer: u32,
     pub texture: GlesTexture,
 }
@@ -230,9 +292,9 @@ impl Shell {
         adapter.window.set_size(WindowSize::Physical(size));
         adapter.window.dispatch_event(WindowEvent::Resized { size: size.to_logical(SCALE) });
         home.show()?;
-        let launch = Rc::new(Cell::new(false));
+        let launch = Rc::new(Cell::new(None));
         let tapped = launch.clone();
-        home.on_launch(move || tapped.set(true));
+        home.on_launch(move |i| tapped.set(usize::try_from(i).ok()));
         Ok(Shell { adapter, home, down: Cell::new(false), last: Cell::new(Default::default()), launch, framebuffer, texture })
     }
 
@@ -254,6 +316,23 @@ impl Shell {
             let position = self.last.get();
             self.adapter.window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
         }
+    }
+
+    pub fn set_apps(&self, apps: &[App]) {
+        let tiles: Vec<Tile> = apps
+            .iter()
+            .map(|a| {
+                let icon = a.icon.as_deref().and_then(|p| slint::Image::load_from_path(p).ok());
+                // no picture: the first letter instead
+                let initial = if icon.is_some() { String::new() } else { a.name.chars().take(1).collect() };
+                Tile { name: a.name.clone().into(), initial: initial.into(), icon: icon.unwrap_or_default() }
+            })
+            .collect();
+        self.home.set_tiles(slint::ModelRc::new(slint::VecModel::from(tiles)));
+    }
+
+    pub fn set_locked(&self, locked: bool) {
+        self.home.set_locked(locked);
     }
 
     /// What the status bar and keyboard show over an app.
@@ -291,7 +370,9 @@ impl Shell {
     pub fn set_status(&self) {
         let (clock, battery) = (clock(), battery());
         self.home.set_clock(clock.into());
+        self.home.set_date(date().into());
         self.home.set_battery(battery.into());
+        self.home.set_power(power());
     }
 
     /// Runs timers and repaints the texture if something changed. True if it did.

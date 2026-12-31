@@ -121,10 +121,37 @@ impl Wayland {
         }
     }
 
-    /// The app on screen: the newest toplevel.
+    /// Puts the windows of the process `root` started on top. False if it has none.
+    pub fn raise(&mut self, root: u32) -> bool {
+        let dh = self.display.clone();
+        let (mine, mut rest): (Vec<_>, Vec<_>) = self.toplevels.drain(..).partition(|t| {
+            let pid = t.wl_surface().client().and_then(|c| c.get_credentials(&dh).ok()).map(|c| c.pid);
+            pid.is_some_and(|p| descends(p as u32, root))
+        });
+        let found = !mine.is_empty();
+        rest.extend(mine);
+        self.toplevels = rest;
+        found
+    }
+
+    /// The app on screen: the newest toplevel raised or opened.
     pub fn app(&self) -> Option<WlSurface> {
         self.toplevels.last().map(|t| t.wl_surface().clone())
     }
+}
+
+/// Whether `pid` is `root` or one of its descendants.
+fn descends(mut pid: u32, root: u32) -> bool {
+    while pid > 1 {
+        if pid == root {
+            return true;
+        }
+        // "pid (name) state ppid ...", where the name may hold anything
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+        let parent = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1));
+        pid = parent.and_then(|p| p.parse().ok()).unwrap_or(0);
+    }
+    false
 }
 
 #[derive(Default)]
@@ -190,9 +217,11 @@ impl XdgShellHandler for State {
         self.show_app(true);
     }
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        let on_top = self.wl.toplevels.last() == Some(&surface);
         self.wl.toplevels.retain(|t| *t != surface);
-        let left = !self.wl.toplevels.is_empty();
-        self.show_app(self.foreground && left);
+        // closing an app leads home, not into another app
+        let stay = self.wl.toplevels.last().is_some_and(|t| !on_top || t.wl_surface().id().same_client_as(&surface.wl_surface().id()));
+        self.show_app(self.foreground && stay);
     }
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
         surface.with_pending_state(|s| s.geometry = positioner.get_geometry());
