@@ -64,3 +64,16 @@ Vietnamese (2026-12-31): VI/EN button left of the camera, only over apps, EN at 
 ours (`ui/src/telex.rs`): the shell follows the word and sends BackSpace plus the new letters; the
 67 Vietnamese letters are extra keys (evdev 600 up) in the keymap it hands to apps. No input
 method protocol, so apps need no support, but a field that completes text by itself may garble it.
+
+## Material 3 Expressive (first pass)
+
+The interim UI is being replaced by one in Google's Material 3 Expressive
+style, as our own components on Slint. Tokens (dark colours, type, shapes,
+motion) and components are in `ui/src/m3.slint`; screens are in
+`ui/src/shell.rs`. Layout is in logical px (2.625 panel px, Android's dp here).
+English is the base language; localisation comes later. The approved mockups:
+home, quick panel, lock screen, keyboard.
+
+Font: Google Sans Flex (OFL, from `google/fonts`, `ofl/googlesansflex`), not
+in git. On the phone: `/usr/share/fonts/google-sans-flex/` plus `fc-cache -f`.
+It has all Vietnamese letters; without it the UI uses the system font.

@@ -49,7 +49,7 @@ vibrator, fingerprint, NFC, GPS, audio and sensors (AoC), modem, camera
 - Kernel slab (SUnreclaim) grows 1.4 to 1.9 MB per 15 min soak: leak or cache? Check with a longer run.
 - Phone UI (2026-12-30): Phosh 0.59 runs by hand (udev, seatd, phoc) on the system Mesa (26.3.2 + G710, docs/gpu.md). Open: autostart, start script into dev/rootfs, run as a normal user, then the own Rust shell (Smithay + Slint). `apk upgrade`/`apk fix` of mesa overwrites our build: rerun the install, drop it once Alpine ships Mesa 27.0.
 - Wi-Fi did not join after the boot of 2026-12-30 15:14 (#229): scan sees 13 APs, wpa_state stays SCANNING, no ath11k errors. Cause not checked (saved network out of reach?).
-- Own shell: docs/ui.md. step 1 (1a, 1b) passed; steps 2-3 built; step 4: done: screen off, keyboard, launcher, lock screen; 15-min soak 2026-12-31 clean but nearly idle (screen on once, about 90 s), an in-use soak is still open (deferred by him, 03:14); licence not decided. Keyboard: no auto-show on text fields (Vietnamese Telex: see below); symbols page, Ctrl+C and swipe home with it open not confirmed by hand.
+- Own shell: docs/ui.md. step 1 (1a, 1b) passed; steps 2-3 built; step 4: done: screen off, keyboard, launcher, lock screen; 15-min soak 2026-12-31 clean but nearly idle (screen on once, about 90 s), in-use soak 07:05-07:20 clean (screen on about half of it, apps opened, no crash or GPU/kernel errors); licence not decided. Keyboard: no auto-show on text fields (Vietnamese Telex: see below); symbols page, Ctrl+C and swipe home with it open not confirmed by hand.
 - Phosh (2026-12-30): after pressing the power button the screen goes off and never comes back. Noted only, not investigated (user's call).
 - Charging stops at about 86 % (2026-12-31): charger "Full" at FV 4.30 V (driver default, no monitored-battery), battery at 4.25 V. Raising it needs the lynx battery limits (docs/power-thermal.md); not decided.
 - dmesg "maxtcpc: dummy supplies not allowed (id=vbus)" + "Failed to get vbus regulator handle" at boot and on cable plug/unplug: no OTG boost regulator (vbus) in DT/driver, so the phone cannot power USB devices (host mode). Charging and the USB gadget work.
@@ -62,3 +62,12 @@ vibrator, fingerprint, NFC, GPS, audio and sensors (AoC), modem, camera
   brightness is not kept across boots (not checked).
 - Vietnamese input (2026-12-31), checked by hand in Terminal only (words, Del, EN); other apps not. Known: "uơ" (thuở, huơ) cannot be typed,
   "uow" always gives "ươ"; tone placement is the old style only; VI/EN is not kept across restarts.
+
+## Material 3 Expressive UI: not done yet
+
+- Panel closing has no animation (opening and unlock do).
+- The font is installed by hand on the phone, not by a script.
+- Colours are fixed, not generated from the wallpaper.
+- App search and notifications: not in the shell, so not drawn.
+- Wi-Fi/Bluetooth tiles show state only, no switching.
+- Localisation (English first).

@@ -31,6 +31,8 @@ use crate::{apps::App, keyboard::{Keyboard, Kind}, system};
 
 slint::slint! {
     #[edition = "1.19"]
+    import { M3, Pill, Chip, HomeBar, ToggleTile, Slider } from "m3.slint";
+
     export struct Cap { x: int, y: int, w: int, label: string, accent: bool, icon: int }
     export struct Tile { name: string, initial: string, icon: image }
     export component Home inherits Window {
@@ -45,9 +47,14 @@ slint::slint! {
         in-out property <int> armed;
         in property <[Tile]> tiles;
         in property <string> clock;
-        in property <string> date;
+        in property <string> hours;
+        in property <string> minutes;
+        in property <string> weekday;
+        in property <string> day;
         in property <bool> locked;
         in property <string> battery;
+        // the charge as a wave, in a 180 x 24 box
+        in property <string> wave;
         // 0: on battery, 1: plugged in but not charging, 2: charging
         in property <int> power;
         in property <bool> in-app;
@@ -55,114 +62,171 @@ slint::slint! {
         in property <bool> vietnamese;
         in property <[Cap]> caps;
         in property <int> held: -1;
-        background: #0d121f;
-        // status bar: the compositor also draws this strip over apps; the middle is the camera's: a 66 px hole centred at (540, 66)
-        Rectangle {
-            x: 0; y: 0; width: 100%; height: 140phx; // 132 used over apps: keeps the soft edge out
-            background: #2e2e32;
-            Text { x: 24px; y: 66phx - self.height / 2; text: root.clock; font-size: 16px; font-weight: 600; color: white; }
-            batt := Text { x: parent.width - self.width - 24px; y: 66phx - self.height / 2; text: root.battery; font-size: 16px; font-weight: 600; color: white; }
-            // a bolt while charging, a plug when the cable only powers the phone
-            if root.power > 0: Path {
-                x: batt.x - 48phx; y: 66phx - self.height / 2; width: 40phx; height: 48phx;
-                viewbox-width: 20; viewbox-height: 24;
-                stroke: root.power == 2 ? #4cd964 : white; stroke-width: 4phx;
-                fill: root.power == 2 ? #4cd964 : transparent;
-                commands: root.power == 2 ? "M 12 2 L 3 14 L 9 14 L 8 22 L 17 10 L 11 10 Z"
-                    : "M 7 2 L 7 8 M 13 2 L 13 8 M 4 8 L 16 8 L 16 12 L 12 17 L 8 17 L 4 12 Z M 10 17 L 10 23";
-            }
-            // Telex on or off, left of the camera; the compositor handles the tap
-            if root.in-app: Rectangle {
-                x: 250phx; y: 18phx; width: 140phx; height: 96phx; border-radius: 18phx;
-                background: root.vietnamese ? #4db3ff : #4a4a50;
-                Text { text: root.vietnamese ? "VI" : "EN"; font-size: 14px; font-weight: 700; color: root.vietnamese ? #0d121f : white; }
-            }
-            // keyboard toggle, only over apps; the compositor handles the tap
-            if root.in-app: Rectangle {
-                x: 690phx; y: 18phx; width: 140phx; height: 96phx; border-radius: 18phx;
-                background: root.keyboard ? #4db3ff : #4a4a50;
-                Text { text: "ABC"; font-size: 14px; font-weight: 700; color: root.keyboard ? #0d121f : white; }
-            }
+        // 0 to 1 as the panel opens and as the lock goes: set from outside, so it always moves
+        in-out property <float> panel-in;
+        animate panel-in { duration: 300ms; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
+        in-out property <float> home-in: 1;
+        animate home-in { duration: 350ms; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
+        property <string> supply: root.power == 2 ? "Charging" : root.power == 1 ? "Plugged in" : "On battery";
+        background: M3.surface;
+        // falls back to the system's font where this one is not installed
+        default-font-family: "Google Sans Flex";
+
+        // home: the date, the charge, the applications
+        Text { x: 28px; y: 83px; text: root.weekday + ","; font-size: M3.headline; font-weight: 700; color: M3.on-surface; }
+        Text { x: 28px; y: 133px; text: root.day; font-size: M3.headline; font-weight: 700; color: M3.on-surface; }
+        if root.battery != "": Chip {
+            x: 28px; y: 200px;
+            background: M3.tertiary-container; ink: M3.tertiary;
+            text: root.supply + " \u{b7} " + root.battery;
         }
-        Text { y: 80px; width: 100%; horizontal-alignment: center; text: "lynx-ui"; font-size: 40px; color: white; }
-        // the applications, four to a row
+        // four to a row; shape and colour go round
         for tile[i] in root.tiles: Rectangle {
-            x: mod(i, 4) * 270phx; y: 360phx + floor(i / 4) * 300phx; width: 270phx; height: 280phx;
-            Rectangle {
-                x: (parent.width - self.width) / 2; y: 16phx; width: 180phx; height: 180phx; border-radius: 44phx;
-                background: touch.pressed ? #4db3ff : #262a36;
-                Image { width: 136phx; height: 136phx; source: tile.icon; }
-                Text { text: tile.initial; font-size: 30px; color: white; }
+            property <int> kind: mod(i, 4);
+            x: 14px + mod(i, 4) * 96px; y: 300px + floor(i / 4) * 112px + (1 - root.home-in) * 120px; width: 96px; height: 104px;
+            Pill {
+                x: 14px; y: 0; width: 68px; height: 68px;
+                pressed: touch.pressed;
+                rest: parent.kind == 0 || parent.kind == 2 ? 34px : 22px;
+                background: parent.kind == 0 ? M3.primary : parent.kind == 2 ? M3.tertiary-container
+                    : parent.kind == 3 ? M3.primary-container : M3.secondary-container;
+                Image { width: 44px; height: 44px; source: tile.icon; }
+                Text { text: tile.initial; font-size: 28px; font-weight: 700; color: M3.on-surface; }
             }
-            Text { x: 8phx; y: 212phx; width: parent.width - 16phx; horizontal-alignment: center; overflow: elide; text: tile.name; font-size: 13px; color: white; }
+            Text { x: 2px; y: 76px; width: parent.width - 4px; horizontal-alignment: center; overflow: elide; text: tile.name; font-size: M3.label; color: M3.on-surface; }
             touch := TouchArea { clicked => { root.launch(i); } }
         }
-        Text { y: parent.height - 70px; width: 100%; horizontal-alignment: center; text: "swipe up from the bottom edge: home"; font-size: 14px; color: #9fb0d0; }
+
         // the keyboard: the compositor draws this strip over apps and reads the touches
         if root.keyboard: Rectangle {
             x: 0; y: parent.height - 900phx; width: 100%; height: 900phx;
-            background: #1c1c20;
+            background: M3.surface-low;
             for cap[i] in root.caps: Rectangle {
+                // the top row and the action keys are round, letters are square
+                property <bool> round: cap.y == 0 || cap.icon > 0 || cap.w > 108;
+                property <bool> enter: cap.icon == 3;
+                property <bool> special: cap.y == 0 || cap.icon > 0 || (cap.w > 108 && cap.label != "space");
                 x: cap.x * 1phx + 5phx; y: cap.y * 1phx + 6phx; width: cap.w * 1phx - 10phx; height: 124phx;
-                border-radius: 14phx;
-                background: i == root.held ? #4db3ff : cap.accent ? #ff8c1a : #3a3a42;
-                Text { text: cap.label; font-size: cap.w > 108 || cap.y == 0 ? 15px : 22px; color: white; }
+                border-radius: i == root.held ? M3.corner-medium : self.round ? min(self.height, self.width) / 2 : M3.corner-small;
+                background: i == root.held || cap.accent || self.enter ? M3.primary
+                    : self.special ? M3.secondary-container : M3.surface-highest;
+                animate border-radius { duration: M3.quick; }
+                Text {
+                    text: cap.label;
+                    font-size: cap.w > 108 || cap.y == 0 ? 14px : 20px; font-weight: 500;
+                    color: i == root.held || cap.accent ? M3.on-primary : M3.on-surface;
+                }
                 // Shift, Del and Enter are drawn: no font has to have the symbols
                 if cap.icon > 0: Path {
-                    width: 60phx; height: 60phx; viewbox-width: 24; viewbox-height: 24;
-                    stroke: white; stroke-width: 5phx; fill: transparent;
+                    width: 24px; height: 24px; viewbox-width: 24; viewbox-height: 24;
+                    stroke: i == root.held || cap.accent || cap.icon == 3 ? M3.on-primary : M3.on-surface;
+                    stroke-width: 2px; fill: transparent;
                     commands: cap.icon == 1 ? "M 12 3 L 21 12 L 16 12 L 16 21 L 8 21 L 8 12 L 3 12 Z"
                         : cap.icon == 2 ? "M 8 5 L 22 5 L 22 19 L 8 19 L 2 12 Z M 11 9 L 17 15 M 17 9 L 11 15"
                         : "M 20 5 L 20 13 L 5 13 M 9 9 L 5 13 L 9 17";
                 }
             }
         }
+
         // the quick panel; the compositor opens and closes it
         if root.panel: Rectangle {
             x: 0; y: 140phx; width: 100%; height: parent.height - 140phx;
-            background: #16181f;
+            background: M3.surface;
             TouchArea { } // nothing under the panel is pressed
-            Text { x: 60phx; y: 70phx; text: "Brightness"; font-size: 16px; color: #9fb0d0; }
             Rectangle {
-                x: 60phx; y: 150phx; width: 960phx; height: 130phx; border-radius: 40phx;
-                background: #2a2d38;
-                clip: true;
-                Rectangle { x: 0; y: 0; width: 80phx + (parent.width - 80phx) * root.brightness; height: parent.height; border-radius: 40phx; background: #4db3ff; }
-                slider := TouchArea {
-                    function set() {
-                        root.brightness = clamp(self.mouse-x / self.width, 0, 1);
-                        root.slide(root.brightness);
+                x: 0; y: (1 - root.panel-in) * -60px; width: 100%; height: 100%;
+                opacity: clamp(root.panel-in, 0, 1);
+                Slider {
+                    x: 16px; y: 18px; width: parent.width - 32px;
+                    value <=> root.brightness;
+                    changed(v) => { root.slide(v); }
+                }
+                ToggleTile {
+                    x: 16px; y: 92px; width: (parent.width - 40px) / 2; height: 84px;
+                    name: "Wi-Fi"; state: root.wifi;
+                    on: root.wifi == "Connected" || root.wifi == "Not connected";
+                }
+                ToggleTile {
+                    x: parent.width / 2 + 4px; y: 92px; width: (parent.width - 40px) / 2; height: 84px;
+                    name: "Bluetooth"; state: root.bluetooth;
+                    on: root.bluetooth == "On";
+                }
+                if root.battery != "": Rectangle {
+                    x: 16px; y: 186px; width: parent.width - 32px; height: 95px; border-radius: M3.corner-large;
+                    background: M3.surface-low;
+                    Text { x: 22px; y: 16px; text: root.battery; font-size: 34px; font-weight: 700; color: M3.on-surface; }
+                    Text { x: 22px; y: 62px; text: root.supply; font-size: 14px; color: M3.on-surface-variant; }
+                    Path {
+                        x: parent.width - 202px; y: 36px; width: 180px; height: 24px;
+                        viewbox-width: 180; viewbox-height: 24;
+                        stroke: M3.primary; stroke-width: 6px; fill: transparent;
+                        commands: root.wave;
                     }
-                    moved => { if self.pressed { self.set(); } }
-                    clicked => { self.set(); }
+                }
+                for label[i] in ["Power off", "Restart"]: Pill {
+                    property <bool> waiting: root.armed == i + 1;
+                    x: i == 0 ? 16px : parent.width / 2 + 2px; y: 291px; width: (parent.width - 35px) / 2; height: 60px;
+                    pressed: power-touch.pressed || self.waiting;
+                    background: self.waiting ? #f2b8b5 : i == 0 ? M3.tertiary-container : M3.secondary-container;
+                    Text {
+                        text: parent.waiting ? "Tap again" : label; font-size: M3.body; font-weight: 700;
+                        color: parent.waiting ? #601410 : i == 0 ? M3.tertiary : M3.on-surface;
+                    }
+                    power-touch := TouchArea {
+                        clicked => {
+                            if root.armed == i + 1 { root.armed = 0; root.shut-down(i == 1); } else { root.armed = i + 1; }
+                        }
+                    }
                 }
             }
-            for item[i] in [{ name: "Wi-Fi", state: root.wifi }, { name: "Bluetooth", state: root.bluetooth }]: Rectangle {
-                x: 60phx + i * 495phx; y: 340phx; width: 465phx; height: 200phx; border-radius: 40phx;
-                background: #2a2d38;
-                Text { x: 40phx; y: 36phx; text: item.name; font-size: 18px; font-weight: 700; color: white; }
-                Text { x: 40phx; y: 116phx; text: item.state; font-size: 15px; color: #9fb0d0; }
-            }
-            for label[i] in ["Power off", "Restart"]: Rectangle {
-                x: 60phx + i * 495phx; y: 640phx; width: 465phx; height: 170phx; border-radius: 40phx;
-                background: root.armed == i + 1 ? #d9443a : #2a2d38;
-                Text { text: root.armed == i + 1 ? "Tap again" : label; font-size: 18px; color: white; }
-                TouchArea {
-                    clicked => {
-                        if root.armed == i + 1 { root.armed = 0; root.shut-down(i == 1); } else { root.armed = i + 1; }
-                    }
-                }
-            }
-            Text { y: parent.height - 120phx; width: 100%; horizontal-alignment: center; text: "swipe up to close"; font-size: 14px; color: #9fb0d0; }
         }
+
         // the lock screen; the compositor reads the swipe
         if root.locked: Rectangle {
             x: 0; y: 140phx; width: 100%; height: parent.height - 140phx;
-            background: #0d121f;
-            Text { y: 340phx; width: 100%; horizontal-alignment: center; text: root.clock; font-size: 88px; font-weight: 300; color: white; }
-            Text { y: 660phx; width: 100%; horizontal-alignment: center; text: root.date; font-size: 20px; color: #9fb0d0; }
-            Text { y: parent.height - 200phx; width: 100%; horizontal-alignment: center; text: "swipe up to unlock"; font-size: 16px; color: #9fb0d0; }
+            background: black;
+            Text { y: 33px; width: 100%; horizontal-alignment: center; text: root.weekday + ", " + root.day; font-size: 18px; font-weight: 600; color: M3.on-surface-variant; }
+            Text { y: 82px; width: 100%; height: 190px; horizontal-alignment: center; vertical-alignment: center; text: root.hours; font-size: M3.display; font-weight: 800; color: M3.primary; }
+            Text { y: 272px; width: 100%; height: 190px; horizontal-alignment: center; vertical-alignment: center; text: root.minutes; font-size: M3.display; font-weight: 800; color: M3.tertiary; }
+            if root.battery != "": Chip {
+                x: (parent.width - self.width) / 2; y: parent.height - 140px;
+                background: M3.surface-high;
+                text: root.supply + " \u{b7} " + root.battery;
+            }
+            Text { y: parent.height - 64px; width: 100%; horizontal-alignment: center; text: "Swipe up to unlock"; font-size: 14px; color: M3.on-surface-variant; }
         }
+
+        // status bar, on top of everything: the compositor also draws this strip over
+        // apps, in their header's colour; the middle is the camera's (a 66 px hole at 540,66)
+        Rectangle {
+            x: 0; y: 0; width: 100%; height: 140phx; // 132 used over apps: keeps the soft edge out
+            background: root.locked ? black : root.in-app && !root.panel ? #2e2e32 : M3.surface;
+            if !root.locked: Text { x: 24px; y: 66phx - self.height / 2; text: root.clock; font-size: M3.body; font-weight: 600; color: M3.on-surface; }
+            batt := Text { x: parent.width - self.width - 24px; y: 66phx - self.height / 2; text: root.battery; font-size: M3.body; font-weight: 600; color: M3.on-surface; }
+            // a bolt while charging, a plug when the cable only powers the phone
+            if root.power > 0: Path {
+                x: batt.x - 48phx; y: 66phx - self.height / 2; width: 40phx; height: 48phx;
+                viewbox-width: 20; viewbox-height: 24;
+                stroke: root.power == 2 ? #7dd99a : M3.on-surface; stroke-width: 4phx;
+                fill: root.power == 2 ? #7dd99a : transparent;
+                commands: root.power == 2 ? "M 12 2 L 3 14 L 9 14 L 8 22 L 17 10 L 11 10 Z"
+                    : "M 7 2 L 7 8 M 13 2 L 13 8 M 4 8 L 16 8 L 16 12 L 12 17 L 8 17 L 4 12 Z M 10 17 L 10 23";
+            }
+            // Telex on or off, left of the camera; the compositor handles the tap
+            if root.in-app: Rectangle {
+                x: 250phx; y: 18phx; width: 140phx; height: 96phx; border-radius: self.height / 2;
+                background: root.vietnamese ? M3.primary : M3.secondary-container;
+                Text { text: root.vietnamese ? "VI" : "EN"; font-size: 14px; font-weight: 700; color: root.vietnamese ? M3.on-primary : M3.on-surface; }
+            }
+            // keyboard toggle, only over apps; the compositor handles the tap
+            if root.in-app: Rectangle {
+                x: 690phx; y: 18phx; width: 140phx; height: 96phx; border-radius: self.height / 2;
+                background: root.keyboard ? M3.primary : M3.secondary-container;
+                Text { text: "ABC"; font-size: 14px; font-weight: 700; color: root.keyboard ? M3.on-primary : M3.on-surface; }
+            }
+        }
+        // where the swipe home starts
+        HomeBar { x: (parent.width - self.width) / 2; y: parent.height - 14px; }
     }
 }
 
@@ -223,13 +287,27 @@ fn clock() -> String {
     format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
 }
 
-fn date() -> String {
+fn date() -> (&'static str, String) {
     const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const MONTHS: [&str; 12] = [
         "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
     ];
     let tm = now();
-    format!("{}, {} {}", DAYS[tm.tm_wday as usize % 7], tm.tm_mday, MONTHS[tm.tm_mon as usize % 12])
+    (DAYS[tm.tm_wday as usize % 7], format!("{} {}", tm.tm_mday, MONTHS[tm.tm_mon as usize % 12]))
+}
+
+/// The charge as a wavy line, in a 180 x 24 box: path commands.
+fn wave(percent: u32) -> String {
+    let end = 4 + percent.min(100) * 172 / 100;
+    let mut path = String::from("M 4 12");
+    let (mut x, mut up) = (4, true);
+    while x + 10 <= end {
+        let y = if up { 2 } else { 22 };
+        path += &format!(" Q {} {y} {} 12", x + 5, x + 10);
+        x += 10;
+        up = !up;
+    }
+    path
 }
 
 /// Charge of the first battery, empty if there is none.
@@ -383,6 +461,7 @@ impl Shell {
     pub fn set_panel(&self, open: bool) {
         self.home.set_armed(0);
         self.home.set_panel(open);
+        self.home.set_panel_in(if open { 1.0 } else { 0.0 });
         if open {
             if let Some(at) = system::brightness() {
                 self.home.set_brightness(at);
@@ -406,6 +485,7 @@ impl Shell {
 
     pub fn set_locked(&self, locked: bool) {
         self.home.set_locked(locked);
+        self.home.set_home_in(if locked { 0.0 } else { 1.0 });
     }
 
     /// What the status bar and keyboard show over an app.
@@ -446,8 +526,14 @@ impl Shell {
 
     pub fn set_status(&self) {
         let (clock, battery) = (clock(), battery());
+        let (hours, minutes) = clock.split_once(':').unwrap_or_default();
+        self.home.set_hours(hours.into());
+        self.home.set_minutes(minutes.into());
+        let (weekday, day) = date();
+        self.home.set_weekday(weekday.into());
+        self.home.set_day(day.into());
+        self.home.set_wave(wave(battery.trim_end_matches('%').parse().unwrap_or(0)).into());
         self.home.set_clock(clock.into());
-        self.home.set_date(date().into());
         self.home.set_battery(battery.into());
         self.home.set_power(power());
         self.home.set_wifi(system::wifi().into());

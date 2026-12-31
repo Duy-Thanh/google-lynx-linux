@@ -62,7 +62,7 @@ const BACKSPACE: u32 = 14;
 /// How far a finger from the status bar travels down to open the quick panel.
 const PULL: f64 = 150.0;
 /// The rows of the panel's brightness slider: sliding there never closes it.
-const SLIDER: std::ops::Range<f64> = 270.0..440.0;
+const SLIDER: std::ops::Range<f64> = 185.0..360.0;
 
 struct State {
     renderer: GlesRenderer,
