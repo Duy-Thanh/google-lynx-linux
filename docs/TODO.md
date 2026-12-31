@@ -49,5 +49,5 @@ vibrator, fingerprint, NFC, GPS, audio and sensors (AoC), modem, camera
 - Kernel slab (SUnreclaim) grows 1.4 to 1.9 MB per 15 min soak: leak or cache? Check with a longer run.
 - Phone UI (2026-12-30): Phosh 0.59 runs by hand (udev, seatd, phoc) on the system Mesa (26.3.2 + G710, docs/gpu.md). Open: autostart, start script into dev/rootfs, run as a normal user, then the own Rust shell (Smithay + Slint). `apk upgrade`/`apk fix` of mesa overwrites our build: rerun the install, drop it once Alpine ships Mesa 27.0.
 - Wi-Fi did not join after the boot of 2026-12-30 15:14 (#229): scan sees 13 APs, wpa_state stays SCANNING, no ath11k errors. Cause not checked (saved network out of reach?).
-- Own shell: docs/ui.md. step 1 (1a, 1b) passed; next step 2 (apps + home gesture); licence not decided.
+- Own shell: docs/ui.md. step 1 (1a, 1b) passed; steps 2-3 built; step 4: screen off and keyboard done, launcher and lock screen left; licence not decided. Keyboard: no auto-show on text fields, no Vietnamese input; symbols page, Ctrl+C and swipe home with it open not confirmed by hand.
 - Phosh (2026-12-30): after pressing the power button the screen goes off and never comes back. Noted only, not investigated (user's call).

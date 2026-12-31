@@ -1,0 +1,2 @@
+# POSIX TZ string for the clock (no tzdata needed)
+lynx_ui_tz="<+07>-7"

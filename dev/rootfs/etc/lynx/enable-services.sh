@@ -7,3 +7,7 @@ for s in killprocs mount-ro savecache; do rc-update add $s shutdown; done
 for s in lynx-nfs lynx-gpu lynx-aoc lynx-bt lynx-wlan lynx-dhcp dbus seatd bluetooth wpa_supplicant; do
 	rc-update add $s default
 done
+# the phone UI and the user it runs as (no password: nobody can log in as it)
+id lynx >/dev/null 2>&1 || adduser -D -s /bin/ash -g "lynx UI" lynx
+for g in seat video render input; do addgroup lynx $g; done
+rc-update add lynx-ui default

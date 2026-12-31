@@ -27,12 +27,19 @@ use smithay::{
     utils::{Physical, Size},
 };
 
+use crate::keyboard::{Keyboard, Kind};
+
 slint::slint! {
     #[edition = "1.19"]
+    export struct Cap { x: int, y: int, w: int, label: string, accent: bool, icon: int }
     export component Home inherits Window {
         callback launch();
         in property <string> clock;
         in property <string> battery;
+        in property <bool> in-app;
+        in property <bool> keyboard;
+        in property <[Cap]> caps;
+        in property <int> held: -1;
         background: #0d121f;
         // status bar: the compositor also draws this strip over apps; the middle is the camera's: a 66 px hole centred at (540, 66)
         Rectangle {
@@ -40,6 +47,12 @@ slint::slint! {
             background: #2e2e32;
             Text { x: 24px; y: 66phx - self.height / 2; text: root.clock; font-size: 16px; font-weight: 600; color: white; }
             Text { x: parent.width - self.width - 24px; y: 66phx - self.height / 2; text: root.battery; font-size: 16px; font-weight: 600; color: white; }
+            // keyboard toggle, only over apps; the compositor handles the tap
+            if root.in-app: Rectangle {
+                x: 720phx; y: 18phx; width: 140phx; height: 96phx; border-radius: 18phx;
+                background: root.keyboard ? #4db3ff : #4a4a50;
+                Text { text: "ABC"; font-size: 14px; font-weight: 700; color: root.keyboard ? #0d121f : white; }
+            }
         }
         Text { y: 80px; width: 100%; horizontal-alignment: center; text: "lynx-ui"; font-size: 40px; color: white; }
         Rectangle {
@@ -50,6 +63,25 @@ slint::slint! {
             touch := TouchArea { clicked => { root.launch(); } }
         }
         Text { y: parent.height - 70px; width: 100%; horizontal-alignment: center; text: "swipe up from the bottom edge: home"; font-size: 14px; color: #9fb0d0; }
+        // the keyboard: the compositor draws this strip over apps and reads the touches
+        if root.keyboard: Rectangle {
+            x: 0; y: parent.height - 900phx; width: 100%; height: 900phx;
+            background: #1c1c20;
+            for cap[i] in root.caps: Rectangle {
+                x: cap.x * 1phx + 5phx; y: cap.y * 1phx + 6phx; width: cap.w * 1phx - 10phx; height: 124phx;
+                border-radius: 14phx;
+                background: i == root.held ? #4db3ff : cap.accent ? #ff8c1a : #3a3a42;
+                Text { text: cap.label; font-size: cap.w > 108 || cap.y == 0 ? 15px : 22px; color: white; }
+                // Shift, Del and Enter are drawn: no font has to have the symbols
+                if cap.icon > 0: Path {
+                    width: 60phx; height: 60phx; viewbox-width: 24; viewbox-height: 24;
+                    stroke: white; stroke-width: 5phx; fill: transparent;
+                    commands: cap.icon == 1 ? "M 12 3 L 21 12 L 16 12 L 16 21 L 8 21 L 8 12 L 3 12 Z"
+                        : cap.icon == 2 ? "M 8 5 L 22 5 L 22 19 L 8 19 L 2 12 Z M 11 9 L 17 15 M 17 9 L 11 15"
+                        : "M 20 5 L 20 13 L 5 13 M 9 9 L 5 13 L 9 17";
+                }
+            }
+        }
     }
 }
 
@@ -222,6 +254,38 @@ impl Shell {
             let position = self.last.get();
             self.adapter.window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
         }
+    }
+
+    /// What the status bar and keyboard show over an app.
+    pub fn set_app(&self, in_app: bool, keyboard: bool) {
+        self.home.set_in_app(in_app);
+        self.home.set_keyboard(keyboard);
+    }
+
+    pub fn set_keys(&self, kb: &Keyboard) {
+        let caps: Vec<Cap> = kb
+            .keys()
+            .into_iter()
+            .map(|k| Cap {
+                x: k.x,
+                y: k.y,
+                w: k.w,
+                accent: (k.kind == Kind::Shift && kb.shift) || (k.kind == Kind::Ctrl && kb.ctrl),
+                icon: match k.label.as_str() {
+                    "Shift" => 1,
+                    "Del" => 2,
+                    "Enter" => 3,
+                    _ => 0,
+                },
+                label: if matches!(k.label.as_str(), "Shift" | "Del" | "Enter") { Default::default() } else { k.label.into() },
+            })
+            .collect();
+        self.home.set_caps(slint::ModelRc::new(slint::VecModel::from(caps)));
+    }
+
+    /// The key drawn as pressed, by its place in `Keyboard::keys`.
+    pub fn set_held(&self, key: Option<usize>) {
+        self.home.set_held(key.map_or(-1, |k| k as i32));
     }
 
     pub fn set_status(&self) {

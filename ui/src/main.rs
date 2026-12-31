@@ -1,6 +1,7 @@
 //! Step 2 (docs/ui.md): Slint home screen, fullscreen Wayland apps, swipe up for home.
-//! Usage: lynx-ui [seconds] [refresh_hz]
+//! Usage: lynx-ui [seconds] [refresh_hz]; 0 or no seconds: run until killed.
 
+mod keyboard;
 mod shell;
 mod wayland;
 
@@ -11,7 +12,7 @@ use smithay::{
         allocator::{Fourcc, gbm::{GbmAllocator, GbmBufferFlags, GbmDevice}},
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, GbmBufferedSurface},
         egl::{EGLContext, EGLDisplay},
-        input::{AbsolutePositionEvent, Event, InputEvent, TouchEvent, TouchSlot},
+        input::{AbsolutePositionEvent, Event, InputEvent, KeyState, KeyboardKeyEvent, TouchEvent, TouchSlot},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
             Bind, Color32F, Frame, Renderer,
@@ -22,7 +23,10 @@ use smithay::{
         session::{Session, libseat::LibSeatSession},
     },
     desktop::{PopupKind, PopupManager, WindowSurfaceType, utils::{send_frames_surface_tree, under_from_surface_tree}},
-    input::touch::{DownEvent, MotionEvent, UpEvent},
+    input::{
+        keyboard::FilterResult,
+        touch::{DownEvent, MotionEvent, UpEvent},
+    },
     reexports::{
         calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic, timer::{TimeoutAction, Timer}},
         wayland_server::{Display, protocol::wl_surface::WlSurface},
@@ -40,6 +44,12 @@ type Surface = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
 const EDGE: f64 = 80.0;
 /// How far up it has to travel to go home.
 const SWIPE: f64 = 250.0;
+/// The screen goes off after this long without a touch.
+const IDLE: Duration = Duration::from_secs(60);
+/// The power key: evdev KEY_POWER, offset by 8 as XKB keycodes are.
+const KEY_POWER: u32 = 116 + 8;
+/// The keyboard button in the status bar: its left and right edges.
+const TOGGLE: std::ops::Range<f64> = 700.0..890.0;
 
 struct State {
     renderer: GlesRenderer,
@@ -54,19 +64,118 @@ struct State {
     foreground: bool,
     redraw: bool,
     in_flight: bool,
+    screen_off: bool,
+    last_input: Instant,
     /// The home gesture in progress: its slot and where it started (physical).
     swipe: Option<(TouchSlot, f64)>,
+    keyboard: keyboard::Keyboard,
+    /// The user wants the keyboard over apps.
+    keyboard_on: bool,
+    /// The keyboard key under a finger, and what it sent.
+    held: Option<(TouchSlot, Option<keyboard::Stroke>)>,
+    /// Fingers that started on the status bar or keyboard: apps never hear of them.
+    shell_slots: Vec<TouchSlot>,
     error: Option<String>,
 }
 
 impl State {
+    fn set_screen(&mut self, on: bool, why: &str) {
+        if on != self.screen_off {
+            return;
+        }
+        if on {
+            self.last_input = Instant::now();
+            self.shell.set_status();
+        } else {
+            // whatever the finger was doing ends here
+            self.swipe = None;
+            self.shell.release();
+            self.release_key();
+            self.shell_slots.clear();
+            if let Some(touch) = self.wl.seat.get_touch() {
+                touch.cancel(self);
+            }
+            // disables the CRTC, so panel and display power domains go off
+            if let Err(e) = self.surface.surface().clear() {
+                eprintln!("screen off: {e}");
+                return;
+            }
+            self.surface.reset_buffers();
+            self.in_flight = false;
+        }
+        self.screen_off = !on;
+        self.redraw = on;
+        println!("screen {} ({why})", if on { "on" } else { "off" });
+    }
+
     fn show_app(&mut self, app: bool) {
         self.foreground = app;
         self.redraw = true;
+        // the held key goes to the app that got it
+        self.release_key();
+        self.shell.set_app(app, app && self.keyboard_on);
         let focus = if app { self.wl.app() } else { None };
         if let Some(keyboard) = self.wl.seat.get_keyboard() {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
+    }
+
+    fn toggle_keyboard(&mut self) {
+        self.release_key();
+        self.keyboard_on = !self.keyboard_on;
+        self.shell.set_app(true, self.keyboard_on);
+        self.wl.set_bottom(if self.keyboard_on { keyboard::HEIGHT / wayland::APP_SCALE } else { 0 });
+        self.redraw = true;
+    }
+
+    fn send_key(&mut self, code: u32, state: KeyState, time: u32) {
+        let Some(keyboard) = self.wl.seat.get_keyboard() else { return };
+        // XKB keycodes are evdev's plus 8
+        keyboard.input::<(), _>(self, (code + 8).into(), state, SERIAL_COUNTER.next_serial(), time, |_, _, _| FilterResult::Forward);
+    }
+
+    fn press_key(&mut self, slot: TouchSlot, x: i32, y: i32, time: u32) {
+        // one key at a time: the next finger ends the previous one
+        self.release_key();
+        let Some((key, stroke)) = self.keyboard.press(x, y) else { return };
+        if let Some(s) = stroke {
+            for (held, code) in [(s.ctrl, keyboard::CTRL), (s.shift, keyboard::SHIFT), (true, s.code)] {
+                if held {
+                    self.send_key(code, KeyState::Pressed, time);
+                }
+            }
+        }
+        self.held = Some((slot, stroke));
+        // sticky keys or the page may have changed; find the key again on what is shown now
+        self.shell.set_keys(&self.keyboard);
+        let shown = self.keyboard.keys().iter().position(|k| k.x == key.x && k.y == key.y);
+        self.shell.set_held(shown);
+    }
+
+    fn release_key(&mut self) {
+        let Some((_, stroke)) = self.held.take() else { return };
+        if let Some(s) = stroke {
+            let time = self.started.elapsed().as_millis() as u32;
+            for (held, code) in [(true, s.code), (s.shift, keyboard::SHIFT), (s.ctrl, keyboard::CTRL)] {
+                if held {
+                    self.send_key(code, KeyState::Released, time);
+                }
+            }
+        }
+        self.shell.set_held(None);
+    }
+
+    /// A finger lifted or was taken away.
+    fn end_touch(&mut self, slot: TouchSlot) -> bool {
+        if self.swipe.is_some_and(|(s, _)| s == slot) {
+            self.swipe = None;
+        }
+        if self.held.is_some_and(|(s, _)| s == slot) {
+            self.release_key();
+        }
+        let ours = self.shell_slots.contains(&slot);
+        self.shell_slots.retain(|s| *s != slot);
+        ours
     }
 
     fn launch(&mut self) {
@@ -133,7 +242,7 @@ impl State {
         if self.shell.update(&mut self.renderer)? {
             self.redraw = true;
         }
-        if self.in_flight || !self.redraw {
+        if self.screen_off || self.in_flight || !self.redraw {
             return Ok(());
         }
         // empty until the app has drawn something: keep showing home till then
@@ -159,6 +268,13 @@ impl State {
                 let bar = Rectangle::new((0, 0).into(), (self.size.w, height).into());
                 let damage = [Rectangle::from_size(bar.size)];
                 frame.render_texture_from_to(&self.shell.texture, source, bar, &damage, &[], Transform::Flipped180, 1.0, None, &[])?;
+                if self.keyboard_on {
+                    let height = keyboard::HEIGHT;
+                    let source = Rectangle::new((0.0, 0.0).into(), (f64::from(self.size.w), f64::from(height)).into());
+                    let keys = Rectangle::new((0, self.size.h - height).into(), (self.size.w, height).into());
+                    let damage = [Rectangle::from_size(keys.size)];
+                    frame.render_texture_from_to(&self.shell.texture, source, keys, &damage, &[], Transform::Flipped180, 1.0, None, &[])?;
+                }
             }
             frame.finish()?
         };
@@ -182,6 +298,19 @@ impl State {
         }
         if at.y > f64::from(self.size.h) - EDGE {
             self.swipe = Some((slot, at.y));
+            return;
+        }
+        if at.y < f64::from(wayland::TOP * wayland::APP_SCALE) {
+            self.shell_slots.push(slot);
+            if TOGGLE.contains(&at.x) {
+                self.toggle_keyboard();
+            }
+            return;
+        }
+        let keys_top = f64::from(self.size.h - keyboard::HEIGHT);
+        if self.keyboard_on && at.y >= keys_top {
+            self.shell_slots.push(slot);
+            self.press_key(slot, at.x as i32, (at.y - keys_top) as i32, time);
             return;
         }
         let at = at.to_logical(f64::from(wayland::APP_SCALE));
@@ -228,7 +357,7 @@ fn find_card(session: &mut LibSeatSession) -> Result<(PathBuf, DrmDeviceFd, conn
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let seconds: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(30);
+    let seconds: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
 
     let (mut session, session_events) = LibSeatSession::new()?;
     let (path, fd, conn) = find_card(&mut session)?;
@@ -285,6 +414,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     handle.insert_source(LibinputInputBackend::new(input), |event, _, state: &mut State| {
         let size: Size<i32, Logical> = (state.size.w, state.size.h).into();
         let scale = f64::from(wayland::APP_SCALE);
+        if let InputEvent::Keyboard { event } = &event {
+            if event.key_code().raw() == KEY_POWER && event.state() == KeyState::Pressed {
+                state.set_screen(state.screen_off, "power key");
+            }
+            return;
+        }
+        // touches on a dark screen do nothing
+        if state.screen_off {
+            return;
+        }
+        if matches!(event, InputEvent::TouchDown { .. } | InputEvent::TouchMotion { .. } | InputEvent::TouchUp { .. }) {
+            state.last_input = Instant::now();
+        }
         match &event {
             InputEvent::TouchDown { event } => {
                 let p = event.position_transformed(size);
@@ -297,6 +439,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         state.swipe = None;
                         state.show_app(false);
                     }
+                } else if state.shell_slots.contains(&event.slot()) {
                 } else if !state.foreground {
                     state.shell.touch((p.x as f32, p.y as f32), true);
                 } else if let Some(touch) = state.wl.seat.get_touch() {
@@ -307,7 +450,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             InputEvent::TouchUp { event } => {
-                state.swipe = None;
+                if state.end_touch(event.slot()) {
+                    return;
+                }
                 if !state.foreground {
                     state.shell.release();
                 }
@@ -319,6 +464,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             InputEvent::TouchCancel { .. } => {
                 state.swipe = None;
+                state.release_key();
+                state.shell_slots.clear();
                 if let Some(touch) = state.wl.seat.get_touch() {
                     touch.cancel(state);
                 }
@@ -340,7 +487,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     handle.insert_source(socket, |stream, _, state: &mut State| state.wl.accept(stream))?;
 
     let shell = shell::Shell::new(&mut renderer, size)?;
+    handle.insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, state: &mut State| {
+        if state.last_input.elapsed() >= IDLE {
+            state.set_screen(false, "idle");
+        }
+        TimeoutAction::ToDuration(Duration::from_secs(1))
+    })?;
     shell.set_status();
+    shell.set_keys(&Default::default());
     handle.insert_source(Timer::from_duration(Duration::from_secs(5)), |_, _, state: &mut State| {
         state.shell.set_status();
         TimeoutAction::ToDuration(Duration::from_secs(5))
@@ -357,15 +511,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         foreground: false,
         redraw: true,
         in_flight: false,
+        screen_off: false,
+        last_input: Instant::now(),
         swipe: None,
+        keyboard: Default::default(),
+        keyboard_on: false,
+        held: None,
+        shell_slots: Vec::new(),
         error: None,
     };
 
-    let end = Instant::now() + Duration::from_secs(seconds);
-    while Instant::now() < end {
+    let end = (seconds > 0).then(|| Instant::now() + Duration::from_secs(seconds));
+    while end.is_none_or(|end| Instant::now() < end) {
         state.draw()?;
         state.wl.display.flush_clients()?;
-        events.dispatch(Some(end.saturating_duration_since(Instant::now())), &mut state)?;
+        events.dispatch(end.map(|end| end.saturating_duration_since(Instant::now())), &mut state)?;
         state.wl.popups.cleanup();
         if let Some(e) = state.error.take() {
             return Err(e.into());

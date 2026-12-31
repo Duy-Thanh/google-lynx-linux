@@ -1,0 +1,28 @@
+#!/sbin/openrc-run
+description="Phone UI (lynx-ui)"
+
+supervisor=supervise-daemon
+command=/usr/local/bin/lynx-ui
+command_user=lynx
+directory=/home/lynx
+output_log=/var/log/lynx-ui.log
+error_log=/var/log/lynx-ui.log
+# give up instead of blinking forever if it cannot start
+respawn_delay=2
+respawn_max=5
+respawn_period=60
+
+depend() {
+	need seatd lynx-gpu
+	after udev-settle bootmisc
+}
+
+start_pre() {
+	local run
+	run=/run/user/$(id -u "$command_user") || return 1
+	checkpath -d -m 0755 /run/user
+	checkpath -d -m 0700 -o "$command_user" "$run"
+	checkpath -f -m 0644 -o "$command_user" "$output_log"
+	export XDG_RUNTIME_DIR="$run" HOME=/home/lynx LIBSEAT_BACKEND=seatd LANG=C.UTF-8
+	export TZ="${lynx_ui_tz:-UTC0}"
+}

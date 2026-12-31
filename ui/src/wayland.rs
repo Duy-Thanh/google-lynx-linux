@@ -49,6 +49,7 @@ pub struct Wayland {
     pub popups: PopupManager,
     pub toplevels: Vec<ToplevelSurface>,
     app_size: Size<i32, Logical>,
+    full: Size<i32, Logical>,
     compositor: CompositorState,
     xdg: XdgShellState,
     shm: ShmState,
@@ -85,7 +86,7 @@ impl Wayland {
         let mut seats = SeatState::new();
         let mut seat = seats.new_wl_seat(&dh, "seat0");
         seat.add_touch();
-        seat.add_keyboard(Default::default(), 200, 25)?;
+        seat.add_keyboard(Default::default(), 500, 25)?;
 
         Ok(Wayland {
             compositor: CompositorState::new::<State>(&dh),
@@ -94,6 +95,7 @@ impl Wayland {
             data: DataDeviceState::new::<State>(&dh),
             _outputs: OutputManagerState::new_with_xdg_output::<State>(&dh),
             app_size: (size.w / APP_SCALE, size.h / APP_SCALE - TOP).into(),
+            full: (size.w / APP_SCALE, size.h / APP_SCALE).into(),
             popups: PopupManager::default(),
             toplevels: Vec::new(),
             display: dh,
@@ -107,6 +109,15 @@ impl Wayland {
     pub fn accept(&mut self, stream: UnixStream) {
         if let Err(e) = self.display.insert_client(stream, Arc::new(Connection::default())) {
             eprintln!("client: {e}");
+        }
+    }
+
+    /// Keeps `bottom` logical pixels free below the apps, for the keyboard.
+    pub fn set_bottom(&mut self, bottom: i32) {
+        self.app_size = (self.full.w, self.full.h - TOP - bottom).into();
+        for t in &self.toplevels {
+            t.with_pending_state(|s| s.size = Some(self.app_size));
+            t.send_pending_configure();
         }
     }
 
