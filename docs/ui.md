@@ -54,3 +54,13 @@ not). Our licence for the shell: not decided.
 2. Wayland apps (one full-screen toplevel), home gesture.
 3. OpenRC service `lynx-ui`, not as root.
 4. Status bar, launcher, keyboard, lock screen: order to be decided.
+
+Quick panel (2026-12-31): pull down from the status bar, swipe up to close. Brightness slider,
+Wi-Fi and Bluetooth state (read only), power off and restart (tap twice). Needs on the phone:
+`apk add doas`, `dev/rootfs/etc/doas.d/lynx-ui.conf` (mode 600) and
+`dev/rootfs/etc/udev/rules.d/90-lynx-backlight.rules`. Any app of user lynx can use both rights.
+
+Vietnamese (2026-12-31): VI/EN button left of the camera, only over apps, EN at start. Telex is
+ours (`ui/src/telex.rs`): the shell follows the word and sends BackSpace plus the new letters; the
+67 Vietnamese letters are extra keys (evdev 600 up) in the keymap it hands to apps. No input
+method protocol, so apps need no support, but a field that completes text by itself may garble it.

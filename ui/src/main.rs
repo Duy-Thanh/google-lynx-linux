@@ -4,6 +4,8 @@
 mod apps;
 mod keyboard;
 mod shell;
+mod system;
+mod telex;
 mod wayland;
 
 use std::{error::Error, path::PathBuf, process::{Child, Command}, time::{Duration, Instant}};
@@ -51,6 +53,16 @@ const IDLE: Duration = Duration::from_secs(60);
 const KEY_POWER: u32 = 116 + 8;
 /// The keyboard button in the status bar: its left and right edges.
 const TOGGLE: std::ops::Range<f64> = 670.0..850.0;
+/// The Telex button, left of the camera.
+const TOGGLE_VI: std::ops::Range<f64> = 230.0..410.0;
+/// A key held this long repeats in the app.
+const REPEAT: Duration = Duration::from_millis(500);
+/// evdev KEY_BACKSPACE.
+const BACKSPACE: u32 = 14;
+/// How far a finger from the status bar travels down to open the quick panel.
+const PULL: f64 = 150.0;
+/// The rows of the panel's brightness slider: sliding there never closes it.
+const SLIDER: std::ops::Range<f64> = 270.0..440.0;
 
 struct State {
     renderer: GlesRenderer,
@@ -71,6 +83,12 @@ struct State {
     /// The lock screen covers everything until swiped away.
     locked: bool,
     last_input: Instant,
+    /// The quick panel is open.
+    panel: bool,
+    /// A finger from the status bar, and where it started.
+    pull: Option<(TouchSlot, f64)>,
+    /// The finger using the panel, and where it started.
+    on_panel: Option<(TouchSlot, f64)>,
     /// The home gesture in progress: its slot and where it started (physical).
     swipe: Option<(TouchSlot, f64)>,
     keyboard: keyboard::Keyboard,
@@ -78,6 +96,10 @@ struct State {
     keyboard_on: bool,
     /// The keyboard key under a finger, and what it sent.
     held: Option<(TouchSlot, Option<keyboard::Stroke>)>,
+    pressed_at: Instant,
+    /// Telex on the on-screen keyboard.
+    vietnamese: bool,
+    composer: telex::Composer,
     /// Fingers that started on the status bar or keyboard: apps never hear of them.
     shell_slots: Vec<TouchSlot>,
     error: Option<String>,
@@ -94,7 +116,7 @@ impl State {
         } else {
             // whatever the finger was doing ends here
             self.swipe = None;
-            self.shell.release();
+            self.shell.cancel();
             self.release_key();
             self.shell_slots.clear();
             if let Some(touch) = self.wl.seat.get_touch() {
@@ -117,6 +139,10 @@ impl State {
     fn set_locked(&mut self, locked: bool) {
         self.locked = locked;
         self.shell.set_locked(locked);
+        self.panel = false;
+        self.pull = None;
+        self.on_panel = None;
+        self.shell.set_panel(false);
         // what was on screen comes back with the unlock
         self.show_app(self.foreground);
     }
@@ -126,11 +152,26 @@ impl State {
         self.redraw = true;
         // the held key goes to the app that got it
         self.release_key();
+        self.composer.reset();
         let seen = app && !self.locked;
         self.shell.set_app(seen, seen && self.keyboard_on);
         let focus = if app { self.wl.app() } else { None };
         if let Some(keyboard) = self.wl.seat.get_keyboard() {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+        }
+    }
+
+    fn set_panel(&mut self, open: bool) {
+        self.panel = open;
+        self.on_panel = None;
+        self.release_key();
+        self.shell.set_panel(open);
+        if open {
+            // the status bar loses the keyboard button under the panel
+            self.shell.set_app(false, false);
+            self.redraw = true;
+        } else {
+            self.show_app(self.foreground);
         }
     }
 
@@ -140,6 +181,49 @@ impl State {
         self.shell.set_app(true, self.keyboard_on);
         self.wl.set_bottom(if self.keyboard_on { keyboard::HEIGHT / wayland::APP_SCALE } else { 0 });
         self.redraw = true;
+    }
+
+    /// A press and release, with Shift around it if asked.
+    fn tap(&mut self, code: u32, shift: bool, time: u32) {
+        if shift {
+            self.send_key(keyboard::SHIFT, KeyState::Pressed, time);
+        }
+        self.send_key(code, KeyState::Pressed, time);
+        self.send_key(code, KeyState::Released, time);
+        if shift {
+            self.send_key(keyboard::SHIFT, KeyState::Released, time);
+        }
+    }
+
+    /// Runs a key past Telex. True if it was typed here already.
+    fn compose(&mut self, key: &keyboard::Key, stroke: keyboard::Stroke, time: u32) -> bool {
+        if !self.vietnamese {
+            return false;
+        }
+        let mut chars = key.label.chars();
+        let letter = match (chars.next(), chars.next()) {
+            (Some(c), None) if c.is_ascii_alphabetic() && !stroke.ctrl => c,
+            _ => {
+                // Del stays in the word; anything else ends it
+                if stroke.code == BACKSPACE && !stroke.ctrl {
+                    self.composer.backspace();
+                } else {
+                    self.composer.reset();
+                }
+                return false;
+            }
+        };
+        let edit = self.composer.push(letter);
+        if edit.delete == 0 && edit.insert.chars().eq([letter]) {
+            return false;
+        }
+        for _ in 0..edit.delete {
+            self.tap(BACKSPACE, false, time);
+        }
+        for (code, shift) in edit.insert.chars().filter_map(telex::stroke) {
+            self.tap(code, shift, time);
+        }
+        true
     }
 
     fn send_key(&mut self, code: u32, state: KeyState, time: u32) {
@@ -152,6 +236,7 @@ impl State {
         // one key at a time: the next finger ends the previous one
         self.release_key();
         let Some((key, stroke)) = self.keyboard.press(x, y) else { return };
+        let stroke = stroke.filter(|s| !self.compose(&key, *s, time));
         if let Some(s) = stroke {
             for (held, code) in [(s.ctrl, keyboard::CTRL), (s.shift, keyboard::SHIFT), (true, s.code)] {
                 if held {
@@ -160,6 +245,7 @@ impl State {
             }
         }
         self.held = Some((slot, stroke));
+        self.pressed_at = Instant::now();
         // sticky keys or the page may have changed; find the key again on what is shown now
         self.shell.set_keys(&self.keyboard);
         let shown = self.keyboard.keys().iter().position(|k| k.x == key.x && k.y == key.y);
@@ -168,6 +254,10 @@ impl State {
 
     fn release_key(&mut self) {
         let Some((_, stroke)) = self.held.take() else { return };
+        if stroke.is_some() && self.pressed_at.elapsed() >= REPEAT {
+            // the app repeated it, so what it shows is no longer known
+            self.composer.reset();
+        }
         if let Some(s) = stroke {
             let time = self.started.elapsed().as_millis() as u32;
             for (held, code) in [(true, s.code), (s.shift, keyboard::SHIFT), (s.ctrl, keyboard::CTRL)] {
@@ -186,6 +276,13 @@ impl State {
         }
         if self.held.is_some_and(|(s, _)| s == slot) {
             self.release_key();
+        }
+        if self.pull.is_some_and(|(s, _)| s == slot) {
+            self.pull = None;
+        }
+        if self.on_panel.is_some_and(|(s, _)| s == slot) {
+            self.on_panel = None;
+            self.shell.release();
         }
         let ours = self.shell_slots.contains(&slot);
         self.shell_slots.retain(|s| *s != slot);
@@ -242,7 +339,7 @@ impl State {
     }
 
     fn app_elements(&mut self) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
-        let Some(root) = self.wl.app().filter(|_| self.foreground && !self.locked) else { return Vec::new() };
+        let Some(root) = self.wl.app().filter(|_| self.foreground && !self.locked && !self.panel) else { return Vec::new() };
         let scale = f64::from(wayland::APP_SCALE);
         let mut out = Vec::new();
         let top: Point<i32, Logical> = (0, wayland::TOP).into();
@@ -306,7 +403,7 @@ impl State {
         self.surface.queue_buffer(Some(sync), None, ())?;
         self.in_flight = true;
         self.redraw = false;
-        if let Some(root) = self.wl.app().filter(|_| self.foreground && !self.locked) {
+        if let Some(root) = self.wl.app().filter(|_| self.foreground && !self.locked && !self.panel) {
             let time = self.started.elapsed();
             let output = &self.wl.output;
             let popups = PopupManager::popups_for_surface(&root).map(|(p, _): (PopupKind, _)| p.wl_surface().clone());
@@ -324,17 +421,39 @@ impl State {
             self.swipe = Some((slot, at.y));
             return;
         }
+        if self.panel {
+            // the shell's alone, one finger at a time
+            self.shell_slots.push(slot);
+            if self.on_panel.is_none() {
+                self.on_panel = Some((slot, at.y));
+                self.shell.touch((at.x as f32, at.y as f32), true);
+            }
+            return;
+        }
+        let bar = at.y < f64::from(wayland::TOP * wayland::APP_SCALE);
+        if bar {
+            self.pull = Some((slot, at.y));
+        }
         if !self.foreground {
+            if bar {
+                self.shell_slots.push(slot);
+                return;
+            }
             return self.shell.touch((at.x as f32, at.y as f32), true);
         }
         if at.y > f64::from(self.size.h) - EDGE {
             self.swipe = Some((slot, at.y));
             return;
         }
-        if at.y < f64::from(wayland::TOP * wayland::APP_SCALE) {
+        if bar {
             self.shell_slots.push(slot);
             if TOGGLE.contains(&at.x) {
                 self.toggle_keyboard();
+            } else if TOGGLE_VI.contains(&at.x) {
+                self.vietnamese = !self.vietnamese;
+                self.composer.reset();
+                self.shell.set_vietnamese(self.vietnamese);
+                self.redraw = true;
             }
             return;
         }
@@ -344,6 +463,8 @@ impl State {
             self.press_key(slot, at.x as i32, (at.y - keys_top) as i32, time);
             return;
         }
+        // the cursor may move
+        self.composer.reset();
         let at = at.to_logical(f64::from(wayland::APP_SCALE));
         let focus = self.under(at);
         // a tap outside an open menu closes it
@@ -476,7 +597,21 @@ fn main() -> Result<(), Box<dyn Error>> {
                             state.shell_slots.push(slot);
                         }
                     }
+                } else if let Some((_, start)) = state.on_panel.filter(|(s, _)| *s == event.slot()) {
+                    if !SLIDER.contains(&start) && start - p.y > SWIPE {
+                        state.shell.cancel();
+                        state.set_panel(false);
+                    } else {
+                        state.shell.touch((p.x as f32, p.y as f32), true);
+                    }
                 } else if state.shell_slots.contains(&event.slot()) {
+                    if let Some((slot, start)) = state.pull
+                        && slot == event.slot()
+                        && p.y - start > PULL
+                    {
+                        state.pull = None;
+                        state.set_panel(true);
+                    }
                 } else if !state.foreground {
                     state.shell.touch((p.x as f32, p.y as f32), true);
                 } else if let Some(touch) = state.wl.seat.get_touch() {
@@ -501,6 +636,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             InputEvent::TouchCancel { .. } => {
                 state.swipe = None;
+                state.pull = None;
+                state.on_panel = None;
+                state.shell.cancel();
                 state.release_key();
                 state.shell_slots.clear();
                 if let Some(touch) = state.wl.seat.get_touch() {
@@ -556,13 +694,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         locked: false,
         last_input: Instant::now(),
         swipe: None,
+        panel: false,
+        pull: None,
+        on_panel: None,
         keyboard: Default::default(),
         keyboard_on: false,
         held: None,
+        pressed_at: Instant::now(),
+        vietnamese: false,
+        composer: Default::default(),
         shell_slots: Vec::new(),
         error: None,
     };
 
+    // the on-screen keyboard's layout: US plus the Vietnamese letters
+    if let Some(keyboard) = state.wl.seat.get_keyboard() {
+        keyboard.set_keymap_from_string(&mut state, telex::keymap()).map_err(|e| format!("keymap: {e}"))?;
+    }
     state.set_locked(true);
 
     let end = (seconds > 0).then(|| Instant::now() + Duration::from_secs(seconds));

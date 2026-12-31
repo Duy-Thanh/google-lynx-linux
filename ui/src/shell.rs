@@ -27,7 +27,7 @@ use smithay::{
     utils::{Physical, Size},
 };
 
-use crate::{apps::App, keyboard::{Keyboard, Kind}};
+use crate::{apps::App, keyboard::{Keyboard, Kind}, system};
 
 slint::slint! {
     #[edition = "1.19"]
@@ -35,6 +35,14 @@ slint::slint! {
     export struct Tile { name: string, initial: string, icon: image }
     export component Home inherits Window {
         callback launch(int);
+        callback slide(float);
+        callback shut-down(bool);
+        in property <bool> panel;
+        in-out property <float> brightness;
+        in property <string> wifi;
+        in property <string> bluetooth;
+        // the power button waiting for its second tap: 1 off, 2 restart
+        in-out property <int> armed;
         in property <[Tile]> tiles;
         in property <string> clock;
         in property <string> date;
@@ -44,6 +52,7 @@ slint::slint! {
         in property <int> power;
         in property <bool> in-app;
         in property <bool> keyboard;
+        in property <bool> vietnamese;
         in property <[Cap]> caps;
         in property <int> held: -1;
         background: #0d121f;
@@ -61,6 +70,12 @@ slint::slint! {
                 fill: root.power == 2 ? #4cd964 : transparent;
                 commands: root.power == 2 ? "M 12 2 L 3 14 L 9 14 L 8 22 L 17 10 L 11 10 Z"
                     : "M 7 2 L 7 8 M 13 2 L 13 8 M 4 8 L 16 8 L 16 12 L 12 17 L 8 17 L 4 12 Z M 10 17 L 10 23";
+            }
+            // Telex on or off, left of the camera; the compositor handles the tap
+            if root.in-app: Rectangle {
+                x: 250phx; y: 18phx; width: 140phx; height: 96phx; border-radius: 18phx;
+                background: root.vietnamese ? #4db3ff : #4a4a50;
+                Text { text: root.vietnamese ? "VI" : "EN"; font-size: 14px; font-weight: 700; color: root.vietnamese ? #0d121f : white; }
             }
             // keyboard toggle, only over apps; the compositor handles the tap
             if root.in-app: Rectangle {
@@ -101,6 +116,44 @@ slint::slint! {
                         : "M 20 5 L 20 13 L 5 13 M 9 9 L 5 13 L 9 17";
                 }
             }
+        }
+        // the quick panel; the compositor opens and closes it
+        if root.panel: Rectangle {
+            x: 0; y: 140phx; width: 100%; height: parent.height - 140phx;
+            background: #16181f;
+            TouchArea { } // nothing under the panel is pressed
+            Text { x: 60phx; y: 70phx; text: "Brightness"; font-size: 16px; color: #9fb0d0; }
+            Rectangle {
+                x: 60phx; y: 150phx; width: 960phx; height: 130phx; border-radius: 40phx;
+                background: #2a2d38;
+                clip: true;
+                Rectangle { x: 0; y: 0; width: 80phx + (parent.width - 80phx) * root.brightness; height: parent.height; border-radius: 40phx; background: #4db3ff; }
+                slider := TouchArea {
+                    function set() {
+                        root.brightness = clamp(self.mouse-x / self.width, 0, 1);
+                        root.slide(root.brightness);
+                    }
+                    moved => { if self.pressed { self.set(); } }
+                    clicked => { self.set(); }
+                }
+            }
+            for item[i] in [{ name: "Wi-Fi", state: root.wifi }, { name: "Bluetooth", state: root.bluetooth }]: Rectangle {
+                x: 60phx + i * 495phx; y: 340phx; width: 465phx; height: 200phx; border-radius: 40phx;
+                background: #2a2d38;
+                Text { x: 40phx; y: 36phx; text: item.name; font-size: 18px; font-weight: 700; color: white; }
+                Text { x: 40phx; y: 116phx; text: item.state; font-size: 15px; color: #9fb0d0; }
+            }
+            for label[i] in ["Power off", "Restart"]: Rectangle {
+                x: 60phx + i * 495phx; y: 640phx; width: 465phx; height: 170phx; border-radius: 40phx;
+                background: root.armed == i + 1 ? #d9443a : #2a2d38;
+                Text { text: root.armed == i + 1 ? "Tap again" : label; font-size: 18px; color: white; }
+                TouchArea {
+                    clicked => {
+                        if root.armed == i + 1 { root.armed = 0; root.shut-down(i == 1); } else { root.armed = i + 1; }
+                    }
+                }
+            }
+            Text { y: parent.height - 120phx; width: 100%; horizontal-alignment: center; text: "swipe up to close"; font-size: 14px; color: #9fb0d0; }
         }
         // the lock screen; the compositor reads the swipe
         if root.locked: Rectangle {
@@ -295,6 +348,8 @@ impl Shell {
         let launch = Rc::new(Cell::new(None));
         let tapped = launch.clone();
         home.on_launch(move |i| tapped.set(usize::try_from(i).ok()));
+        home.on_slide(system::set_brightness);
+        home.on_shut_down(system::shut_down);
         Ok(Shell { adapter, home, down: Cell::new(false), last: Cell::new(Default::default()), launch, framebuffer, texture })
     }
 
@@ -315,6 +370,24 @@ impl Shell {
         if self.down.replace(false) {
             let position = self.last.get();
             self.adapter.window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        }
+    }
+
+    /// The finger is gone without having tapped anything.
+    pub fn cancel(&self) {
+        if self.down.replace(false) {
+            self.adapter.window.dispatch_event(WindowEvent::PointerExited);
+        }
+    }
+
+    pub fn set_panel(&self, open: bool) {
+        self.home.set_armed(0);
+        self.home.set_panel(open);
+        if open {
+            if let Some(at) = system::brightness() {
+                self.home.set_brightness(at);
+            }
+            self.set_status();
         }
     }
 
@@ -339,6 +412,10 @@ impl Shell {
     pub fn set_app(&self, in_app: bool, keyboard: bool) {
         self.home.set_in_app(in_app);
         self.home.set_keyboard(keyboard);
+    }
+
+    pub fn set_vietnamese(&self, on: bool) {
+        self.home.set_vietnamese(on);
     }
 
     pub fn set_keys(&self, kb: &Keyboard) {
@@ -373,6 +450,8 @@ impl Shell {
         self.home.set_date(date().into());
         self.home.set_battery(battery.into());
         self.home.set_power(power());
+        self.home.set_wifi(system::wifi().into());
+        self.home.set_bluetooth(system::bluetooth().into());
     }
 
     /// Runs timers and repaints the texture if something changed. True if it did.
