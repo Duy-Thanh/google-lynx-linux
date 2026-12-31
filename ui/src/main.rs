@@ -3,6 +3,8 @@
 
 mod apps;
 mod keyboard;
+mod notes;
+mod notify;
 mod shell;
 mod system;
 mod telex;
@@ -31,7 +33,7 @@ use smithay::{
         touch::{DownEvent, MotionEvent, UpEvent},
     },
     reexports::{
-        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic, timer::{TimeoutAction, Timer}},
+        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic, ping, timer::{TimeoutAction, Timer}},
         wayland_server::{Display, protocol::wl_surface::WlSurface},
         drm::control::{Device as _, connector},
         input::Libinput,
@@ -74,6 +76,8 @@ struct State {
     apps: Vec<apps::App>,
     /// What was launched and still runs, by desktop entry.
     running: Vec<(String, Child)>,
+    /// None if the session bus did not start: then there are no notifications.
+    bus: Option<notify::Bus>,
     started: Instant,
     /// The app is on screen, not the home screen.
     foreground: bool,
@@ -166,6 +170,7 @@ impl State {
         self.on_panel = None;
         self.release_key();
         self.shell.set_panel(open);
+        self.show_notes();
         if open {
             // the status bar loses the keyboard button under the panel
             self.shell.set_app(false, false);
@@ -289,6 +294,15 @@ impl State {
         ours
     }
 
+    fn show_notes(&mut self) {
+        let Some(bus) = &self.bus else { return };
+        let mut notes = bus.notes.lock().unwrap();
+        if self.panel {
+            notes.unseen = false;
+        }
+        self.shell.set_notes(notes.list(), notes.unseen);
+    }
+
     fn launch(&mut self, index: usize) {
         self.running.retain_mut(|(_, c)| matches!(c.try_wait(), Ok(None)));
         let Some(app) = self.apps.get(index) else { return };
@@ -299,14 +313,24 @@ impl State {
             }
             return;
         }
-        // each app in a session bus of its own, which ends with it
-        let mut command = Command::new("dbus-run-session");
-        command.arg("--");
-        if app.terminal {
-            command.args(["kgx", "-e"]);
-        }
+        // apps share the shell's bus. A program run in a terminal gets its own: on the
+        // shared one kgx hands it to an already running Terminal and exits
+        let shared = self.bus.as_ref().filter(|_| !app.terminal);
+        let mut command = if let Some(bus) = shared {
+            let Some((program, args)) = app.command.split_first() else { return };
+            let mut command = Command::new(program);
+            command.args(args).env("DBUS_SESSION_BUS_ADDRESS", &bus.address);
+            command
+        } else {
+            let mut command = Command::new("dbus-run-session");
+            command.arg("--");
+            if app.terminal {
+                command.args(["kgx", "-e"]);
+            }
+            command.args(&app.command);
+            command
+        };
         command
-            .args(&app.command)
             .env("WAYLAND_DISPLAY", &self.socket)
             .env("GDK_BACKEND", "wayland")
             .env("QT_QPA_PLATFORM", "wayland")
@@ -339,7 +363,9 @@ impl State {
     }
 
     fn app_elements(&mut self) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
-        let Some(root) = self.wl.app().filter(|_| self.foreground && !self.locked && !self.panel) else { return Vec::new() };
+        // while the panel is on its way, the app shows below it
+        let covered = self.panel && self.shell.panel_progress() >= 1.0;
+        let Some(root) = self.wl.app().filter(|_| self.foreground && !self.locked && !covered) else { return Vec::new() };
         let scale = f64::from(wayland::APP_SCALE);
         let mut out = Vec::new();
         let top: Point<i32, Logical> = (0, wayland::TOP).into();
@@ -360,6 +386,12 @@ impl State {
         if let Some(index) = self.shell.launch.take() {
             self.launch(index);
         }
+        if let Some(id) = self.shell.dismiss.take() {
+            if let Some(bus) = &self.bus {
+                bus.dismiss(id);
+            }
+            self.show_notes();
+        }
         // in an app, what changes here is the status bar
         if self.shell.update(&mut self.renderer)? {
             self.redraw = true;
@@ -369,6 +401,7 @@ impl State {
         }
         // empty until the app has drawn something: keep showing home till then
         let elements = self.app_elements();
+        let panel = self.shell.panel_progress().clamp(0.0, 1.0);
         let (mut buffer, _age) = self.surface.next_buffer()?;
         let sync = {
             let full = Rectangle::from_size(self.size);
@@ -390,12 +423,23 @@ impl State {
                 let bar = Rectangle::new((0, 0).into(), (self.size.w, height).into());
                 let damage = [Rectangle::from_size(bar.size)];
                 frame.render_texture_from_to(&self.shell.texture, source, bar, &damage, &[], Transform::Flipped180, 1.0, None, &[])?;
-                if self.keyboard_on {
+                if self.keyboard_on && !self.panel {
                     let height = keyboard::HEIGHT;
                     let source = Rectangle::new((0.0, 0.0).into(), (f64::from(self.size.w), f64::from(height)).into());
                     let keys = Rectangle::new((0, self.size.h - height).into(), (self.size.w, height).into());
                     let damage = [Rectangle::from_size(keys.size)];
                     frame.render_texture_from_to(&self.shell.texture, source, keys, &damage, &[], Transform::Flipped180, 1.0, None, &[])?;
+                }
+                // the sliding panel: only the rows it covers so far
+                let rows = (f64::from(self.size.h - height) * f64::from(panel)) as i32;
+                if rows > 0 {
+                    let source = Rectangle::new(
+                        (0.0, f64::from(self.size.h - height - rows)).into(),
+                        (f64::from(self.size.w), f64::from(rows)).into(),
+                    );
+                    let sheet = Rectangle::new((0, height).into(), (self.size.w, rows).into());
+                    let damage = [Rectangle::from_size(sheet.size)];
+                    frame.render_texture_from_to(&self.shell.texture, source, sheet, &damage, &[], Transform::Flipped180, 1.0, None, &[])?;
                 }
             }
             frame.finish()?
@@ -662,6 +706,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     handle.insert_source(socket, |stream, _, state: &mut State| state.wl.accept(stream))?;
 
     let shell = shell::Shell::new(&mut renderer, size)?;
+    let (changed, changes) = ping::make_ping()?;
+    handle.insert_source(changes, |_, _, state: &mut State| state.show_notes())?;
+    let bus = notify::Bus::start(&name, changed).map_err(|e| eprintln!("notifications: {e}")).ok();
     handle.insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, state: &mut State| {
         if state.last_input.elapsed() >= IDLE {
             state.set_screen(false, "idle");
@@ -686,6 +733,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         socket: name,
         apps,
         running: Vec::new(),
+        bus,
         started: Instant::now(),
         foreground: false,
         redraw: true,

@@ -65,9 +65,18 @@ vibrator, fingerprint, NFC, GPS, audio and sensors (AoC), modem, camera
 
 ## Material 3 Expressive UI: not done yet
 
-- Panel closing has no animation (opening and unlock do).
 - The font is installed by hand on the phone, not by a script.
 - Colours are fixed, not generated from the wallpaper.
 - App search and notifications: not in the shell, so not drawn.
-- Wi-Fi/Bluetooth tiles show state only, no switching.
+- Wi-Fi/Bluetooth tiles switch the radio with rfkill: test reconnection after
+  switching back on. The state is not kept over a reboot. Apps run as the same
+  user as the shell, so they can switch the radios too.
 - Localisation (English first).
+
+## Notifications: not done yet
+
+- No pop-up, sound or vibration; nothing on the lock screen.
+- Tapping one dismisses it; it does not open the app (actions are ignored).
+- No icons; only the newest five are shown (no scrolling, no "clear all").
+- They are lost when lynx-ui restarts.
+- Apps of the same user can read or fake notifications (no sandbox).

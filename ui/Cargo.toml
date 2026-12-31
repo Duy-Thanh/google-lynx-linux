@@ -9,3 +9,4 @@ smithay = { version = "0.7.1", default-features = false, features = ["backend_dr
 input = { version = "0.9", features = ["udev"] }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg"] }
 libc = "0.2"
+zbus = "5"

@@ -77,3 +77,16 @@ home, quick panel, lock screen, keyboard.
 Font: Google Sans Flex (OFL, from `google/fonts`, `ofl/googlesansflex`), not
 in git. On the phone: `/usr/share/fonts/google-sans-flex/` plus `fc-cache -f`.
 It has all Vietnamese letters; without it the UI uses the system font.
+
+Soak of the first Material 3 pass, 2026-12-31 07:39-07:55: passed (same UI process, no panic, GPU or kernel errors, max 45 C, UI RSS 64 MB flat; light use, the screen woke only 4 times).
+
+## Notifications
+
+lynx-ui starts one session bus (`$XDG_RUNTIME_DIR/bus`) and serves the standard
+`org.freedesktop.Notifications` on it (`ui/src/notify.rs`, the list itself in
+`ui/src/notes.rs`, which tests on the PC). Apps share that bus. The quick panel
+lists the newest five, a tap dismisses one, and the status bar shows a dot until
+the panel is opened. Programs run in a terminal (`Terminal=true`) keep a private
+bus: on the shared one kgx hands them to an already open Terminal and exits.
+
+Try it from Terminal: `notify-send -a Test "Title" "Text"`.

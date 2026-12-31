@@ -27,17 +27,23 @@ use smithay::{
     utils::{Physical, Size},
 };
 
-use crate::{apps::App, keyboard::{Keyboard, Kind}, system};
+use crate::{apps::App, keyboard::{Keyboard, Kind}, notes::Note, system};
 
 slint::slint! {
     #[edition = "1.19"]
     import { M3, Pill, Chip, HomeBar, ToggleTile, Slider } from "m3.slint";
 
     export struct Cap { x: int, y: int, w: int, label: string, accent: bool, icon: int }
+    export struct Card { id: int, app: string, summary: string, body: string }
     export struct Tile { name: string, initial: string, icon: image }
     export component Home inherits Window {
         callback launch(int);
         callback slide(float);
+        // true for Bluetooth, false for Wi-Fi
+        callback toggle(bool);
+        callback dismiss(int);
+        in property <[Card]> notes;
+        in property <bool> unseen;
         callback shut-down(bool);
         in property <bool> panel;
         in-out property <float> brightness;
@@ -64,7 +70,8 @@ slint::slint! {
         in property <int> held: -1;
         // 0 to 1 as the panel opens and as the lock goes: set from outside, so it always moves
         in-out property <float> panel-in;
-        animate panel-in { duration: 300ms; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
+        // no overshoot: the compositor takes 1 to mean the sheet covers everything
+        animate panel-in { duration: 300ms; easing: cubic-bezier(0.2, 0, 0, 1); }
         in-out property <float> home-in: 1;
         animate home-in { duration: 350ms; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
         property <string> supply: root.power == 2 ? "Charging" : root.power == 1 ? "Plugged in" : "On battery";
@@ -129,55 +136,71 @@ slint::slint! {
         }
 
         // the quick panel; the compositor opens and closes it
-        if root.panel: Rectangle {
-            x: 0; y: 140phx; width: 100%; height: parent.height - 140phx;
+        // a sheet that slides down from under the status bar, and back up
+        if root.panel || root.panel-in > 0: Rectangle {
+            x: 0; y: 140phx - (1 - root.panel-in) * self.height; width: 100%; height: parent.height - 140phx;
             background: M3.surface;
             TouchArea { } // nothing under the panel is pressed
-            Rectangle {
-                x: 0; y: (1 - root.panel-in) * -60px; width: 100%; height: 100%;
-                opacity: clamp(root.panel-in, 0, 1);
-                Slider {
-                    x: 16px; y: 18px; width: parent.width - 32px;
-                    value <=> root.brightness;
-                    changed(v) => { root.slide(v); }
+            Slider {
+                x: 16px; y: 18px; width: parent.width - 32px;
+                value <=> root.brightness;
+                changed(v) => { root.slide(v); }
+            }
+            ToggleTile {
+                x: 16px; y: 92px; width: (parent.width - 40px) / 2; height: 84px;
+                name: "Wi-Fi"; state: root.wifi;
+                on: root.wifi == "Connected" || root.wifi == "Not connected";
+                clicked => { root.toggle(false); }
+            }
+            ToggleTile {
+                x: parent.width / 2 + 4px; y: 92px; width: (parent.width - 40px) / 2; height: 84px;
+                name: "Bluetooth"; state: root.bluetooth;
+                on: root.bluetooth == "On";
+                clicked => { root.toggle(true); }
+            }
+            if root.battery != "": Rectangle {
+                x: 16px; y: 186px; width: parent.width - 32px; height: 95px; border-radius: M3.corner-large;
+                background: M3.surface-low;
+                Text { x: 22px; y: 16px; text: root.battery; font-size: 34px; font-weight: 700; color: M3.on-surface; }
+                Text { x: 22px; y: 62px; text: root.supply; font-size: 14px; color: M3.on-surface-variant; }
+                Path {
+                    x: parent.width - 202px; y: 36px; width: 180px; height: 24px;
+                    viewbox-width: 180; viewbox-height: 24;
+                    stroke: M3.primary; stroke-width: 6px; fill: transparent;
+                    commands: root.wave;
                 }
-                ToggleTile {
-                    x: 16px; y: 92px; width: (parent.width - 40px) / 2; height: 84px;
-                    name: "Wi-Fi"; state: root.wifi;
-                    on: root.wifi == "Connected" || root.wifi == "Not connected";
+            }
+            for label[i] in ["Power off", "Restart"]: Pill {
+                property <bool> waiting: root.armed == i + 1;
+                x: i == 0 ? 16px : parent.width / 2 + 2px; y: 291px; width: (parent.width - 35px) / 2; height: 60px;
+                pressed: power-touch.pressed || self.waiting;
+                background: self.waiting ? #f2b8b5 : i == 0 ? M3.tertiary-container : M3.secondary-container;
+                Text {
+                    text: parent.waiting ? "Tap again" : label; font-size: M3.body; font-weight: 700;
+                    color: parent.waiting ? #601410 : i == 0 ? M3.tertiary : M3.on-surface;
                 }
-                ToggleTile {
-                    x: parent.width / 2 + 4px; y: 92px; width: (parent.width - 40px) / 2; height: 84px;
-                    name: "Bluetooth"; state: root.bluetooth;
-                    on: root.bluetooth == "On";
-                }
-                if root.battery != "": Rectangle {
-                    x: 16px; y: 186px; width: parent.width - 32px; height: 95px; border-radius: M3.corner-large;
-                    background: M3.surface-low;
-                    Text { x: 22px; y: 16px; text: root.battery; font-size: 34px; font-weight: 700; color: M3.on-surface; }
-                    Text { x: 22px; y: 62px; text: root.supply; font-size: 14px; color: M3.on-surface-variant; }
-                    Path {
-                        x: parent.width - 202px; y: 36px; width: 180px; height: 24px;
-                        viewbox-width: 180; viewbox-height: 24;
-                        stroke: M3.primary; stroke-width: 6px; fill: transparent;
-                        commands: root.wave;
+                power-touch := TouchArea {
+                    clicked => {
+                        if root.armed == i + 1 { root.armed = 0; root.shut-down(i == 1); } else { root.armed = i + 1; }
                     }
                 }
-                for label[i] in ["Power off", "Restart"]: Pill {
-                    property <bool> waiting: root.armed == i + 1;
-                    x: i == 0 ? 16px : parent.width / 2 + 2px; y: 291px; width: (parent.width - 35px) / 2; height: 60px;
-                    pressed: power-touch.pressed || self.waiting;
-                    background: self.waiting ? #f2b8b5 : i == 0 ? M3.tertiary-container : M3.secondary-container;
-                    Text {
-                        text: parent.waiting ? "Tap again" : label; font-size: M3.body; font-weight: 700;
-                        color: parent.waiting ? #601410 : i == 0 ? M3.tertiary : M3.on-surface;
-                    }
-                    power-touch := TouchArea {
-                        clicked => {
-                            if root.armed == i + 1 { root.armed = 0; root.shut-down(i == 1); } else { root.armed = i + 1; }
-                        }
-                    }
-                }
+            }
+            Text { x: 24px; y: 372px; text: "Notifications"; font-size: M3.body; font-weight: 700; color: M3.on-surface-variant; }
+            if root.notes.length == 0: Rectangle {
+                x: 16px; y: 400px; width: parent.width - 32px; height: 72px; border-radius: M3.corner-large;
+                background: M3.surface-low;
+                Text { text: "No notifications"; font-size: 14px; color: M3.on-surface-variant; }
+            }
+            // the newest that fit; a tap throws one away
+            for note[i] in root.notes: Rectangle {
+                visible: i < 5;
+                x: 16px; y: 400px + i * 84px; width: parent.width - 32px; height: 80px;
+                border-radius: card-touch.pressed ? M3.corner-medium : M3.corner-large;
+                background: M3.surface-low;
+                Text { x: 20px; y: 10px; width: parent.width - 40px; overflow: elide; text: note.app; font-size: 12px; color: M3.primary; }
+                Text { x: 20px; y: 28px; width: parent.width - 40px; overflow: elide; text: note.summary; font-size: M3.body; font-weight: 700; color: M3.on-surface; }
+                Text { x: 20px; y: 52px; width: parent.width - 40px; overflow: elide; text: note.body; font-size: M3.label; color: M3.on-surface-variant; }
+                card-touch := TouchArea { clicked => { root.dismiss(note.id); } }
             }
         }
 
@@ -203,6 +226,11 @@ slint::slint! {
             background: root.locked ? black : root.in-app && !root.panel ? #2e2e32 : M3.surface;
             if !root.locked: Text { x: 24px; y: 66phx - self.height / 2; text: root.clock; font-size: M3.body; font-weight: 600; color: M3.on-surface; }
             batt := Text { x: parent.width - self.width - 24px; y: 66phx - self.height / 2; text: root.battery; font-size: M3.body; font-weight: 600; color: M3.on-surface; }
+            // something new is waiting in the panel
+            if root.unseen && !root.locked && !root.panel: Rectangle {
+                x: 74px; y: 66phx - self.height / 2; width: 8px; height: 8px; border-radius: 4px;
+                background: M3.primary;
+            }
             // a bolt while charging, a plug when the cable only powers the phone
             if root.power > 0: Path {
                 x: batt.x - 48phx; y: 66phx - self.height / 2; width: 40phx; height: 48phx;
@@ -383,6 +411,8 @@ pub struct Shell {
     last: Cell<LogicalPosition>,
     /// The application tapped on the home screen.
     pub launch: Rc<Cell<Option<usize>>>,
+    /// The notification tapped in the panel.
+    pub dismiss: Rc<Cell<Option<u32>>>,
     framebuffer: u32,
     pub texture: GlesTexture,
 }
@@ -426,9 +456,20 @@ impl Shell {
         let launch = Rc::new(Cell::new(None));
         let tapped = launch.clone();
         home.on_launch(move |i| tapped.set(usize::try_from(i).ok()));
+        let dismiss = Rc::new(Cell::new(None));
+        let thrown = dismiss.clone();
+        home.on_dismiss(move |id| thrown.set(u32::try_from(id).ok()));
         home.on_slide(system::set_brightness);
         home.on_shut_down(system::shut_down);
-        Ok(Shell { adapter, home, down: Cell::new(false), last: Cell::new(Default::default()), launch, framebuffer, texture })
+        let weak = home.as_weak();
+        home.on_toggle(move |bluetooth| {
+            let Some(home) = weak.upgrade() else { return };
+            let state = if bluetooth { home.get_bluetooth() } else { home.get_wifi() };
+            system::set_radio(bluetooth, state == "Off");
+            home.set_wifi(system::wifi().into());
+            home.set_bluetooth(system::bluetooth().into());
+        });
+        Ok(Shell { adapter, home, down: Cell::new(false), last: Cell::new(Default::default()), launch, dismiss, framebuffer, texture })
     }
 
     /// `at` is in physical pixels.
@@ -468,6 +509,20 @@ impl Shell {
             }
             self.set_status();
         }
+    }
+
+    /// How far down the quick panel is: 0 gone, 1 covering everything under the status bar.
+    pub fn panel_progress(&self) -> f32 {
+        self.home.get_panel_in()
+    }
+
+    pub fn set_notes(&self, notes: &[Note], unseen: bool) {
+        let cards: Vec<Card> = notes
+            .iter()
+            .map(|n| Card { id: n.id as i32, app: n.app.as_str().into(), summary: n.summary.as_str().into(), body: n.body.as_str().into() })
+            .collect();
+        self.home.set_notes(slint::ModelRc::new(slint::VecModel::from(cards)));
+        self.home.set_unseen(unseen);
     }
 
     pub fn set_apps(&self, apps: &[App]) {

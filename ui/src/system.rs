@@ -47,6 +47,24 @@ fn blocked(kind: &str) -> Option<bool> {
     })
 }
 
+/// A struct rfkill_event that blocks or frees every radio of one type.
+fn rfkill_event(bluetooth: bool, block: bool) -> [u8; 8] {
+    const WLAN: u8 = 1;
+    const BLUETOOTH: u8 = 2;
+    const CHANGE_ALL: u8 = 3;
+    // idx (4 bytes, unused here), type, op, soft, hard
+    [0, 0, 0, 0, if bluetooth { BLUETOOTH } else { WLAN }, CHANGE_ALL, block.into(), 0]
+}
+
+/// Writing needs the udev rule that gives group video /dev/rfkill.
+pub fn set_radio(bluetooth: bool, on: bool) {
+    use std::io::Write;
+    let event = rfkill_event(bluetooth, !on);
+    if let Err(e) = fs::OpenOptions::new().write(true).open("/dev/rfkill").and_then(|mut f| f.write_all(&event)) {
+        eprintln!("rfkill: {e}");
+    }
+}
+
 pub fn wifi() -> &'static str {
     match blocked("wlan") {
         None => "No device",
@@ -85,6 +103,12 @@ mod tests {
         assert_eq!(level(1.0, 2047), 2047);
         assert_eq!(level(-3.0, 2047), DIMMEST);
         assert_eq!(level(9.0, 2047), 2047);
+    }
+
+    #[test]
+    fn rfkill_events() {
+        assert_eq!(rfkill_event(false, true), [0, 0, 0, 0, 1, 3, 1, 0]);
+        assert_eq!(rfkill_event(true, false), [0, 0, 0, 0, 2, 3, 0, 0]);
     }
 
     #[test]
